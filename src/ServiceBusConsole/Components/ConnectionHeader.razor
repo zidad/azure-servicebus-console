@@ -1,3 +1,4 @@
+@inject AppIdentity App
 @inject CurrentBroker Current
 @inject NavigationState NavState
 @inject ITerminalViewport Viewport
@@ -5,7 +6,7 @@
 <Rows FillWidth="true">
     <Flex Justify="FlexJustify.SpaceBetween" FillWidth="true">
         <Columns>
-            <Markup Content="azsb" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
+            <Markup Content="@App.Name" Foreground="@Theme.Accent" Decoration="@Decoration.Bold" />
             <Markup Content=" │ " Foreground="@Theme.Border" />
             @if (Current.Broker is { Info: var ns })
             {
@@ -38,8 +39,8 @@
 
     private string ConnectionLabel => $"{ConnectionIcon} {SubscriptionName}";
 
-    // "azsb │ " puts the subscription at x = 7; the dropdown opens there, whichever crumb was clicked.
-    private const int ConnectionX = 7;
+    // "azsb │ " puts the connection after the app's name; the dropdown opens there, whichever crumb was clicked.
+    private int ConnectionX => App.Name.Length + 3;
 
     private ExplorerNode.Connection? ConnectionNode => NavState.Connection is { } s ? new(s) : null;
 
