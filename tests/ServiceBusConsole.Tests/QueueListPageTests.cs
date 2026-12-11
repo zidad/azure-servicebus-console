@@ -202,7 +202,7 @@ public sealed class QueueListPageTests
         await terminal.WaitForTextAsync("Delete queue 'payments'?", AppHarness.Timeout, Ct);
         app.Queues.Deleted.ShouldBeEmpty();
 
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         await terminal.WaitForTextAsync("Queues (2)", AppHarness.Timeout, Ct);
         app.Queues.Deleted.ShouldBe(["payments"]);
