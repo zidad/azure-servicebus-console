@@ -58,7 +58,7 @@ public sealed class MessageBrowserTests
         var confirm = await terminal.WaitForTextAsync("Resend message #1?", AppHarness.Timeout, Ct);
         confirm.ContainsText("How     Send copies to orders").ShouldBeTrue(confirm.ScreenText);
         confirm.ContainsText("Note    The originals stay in orders.").ShouldBeTrue(confirm.ScreenText);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         await terminal.WaitUntilAsync(_ => app.Messages.Sent.Count == 1, AppHarness.Timeout, cancellationToken: Ct);
         app.Messages.Sent.ShouldBe([(new MessageSource.Queue("orders"), 1L)]);
@@ -107,7 +107,7 @@ public sealed class MessageBrowserTests
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         var confirm = await terminal.WaitForTextAsync("Resend message #3?", AppHarness.Timeout, Ct);
         confirm.ContainsText("How     Send copies to orders").ShouldBeTrue(confirm.ScreenText);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         await ClickOkAsync(terminal, "Sent 1 of 1.");
         await terminal.WaitForTextAsync("2 selected", AppHarness.Timeout, Ct);
@@ -148,7 +148,7 @@ public sealed class MessageBrowserTests
         var confirm = await terminal.WaitForTextAsync("PeekLock → Requeue to orders → Mark complete", AppHarness.Timeout, Ct);
         confirm.ContainsText("From    orders DLQ").ShouldBeTrue(confirm.ScreenText);
         confirm.ContainsText("Sent, then completed: at least once.").ShouldBeTrue(confirm.ScreenText);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         var frame = await terminal.WaitUntilAsync(f => !f.ContainsText("first") && !f.ContainsText("third") && f.ContainsText("second"), AppHarness.Timeout, cancellationToken: Ct);
         frame.ContainsText("selected").ShouldBeFalse(frame.ScreenText);
@@ -167,10 +167,11 @@ public sealed class MessageBrowserTests
         var frame = await terminal.WaitForTextAsync("PeekLock → Move to orders", AppHarness.Timeout, Ct);
         frame.ContainsText("Up to 100 per transaction").ShouldBeTrue(frame.ScreenText);
         frame.ContainsText("Mark complete").ShouldBeFalse(frame.ScreenText);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         await terminal.WaitForTextAsync("Retried 2 of 2.", AppHarness.Timeout, Ct);
-        app.Services.Transactions.Moved.ShouldBe([[1L, 3L]]);
+        // Chunks hold what is locked so far, so a slow lock splits them.
+        app.Services.Transactions.Moved.SelectMany(chunk => chunk).ShouldBe([1L, 3L]);
         app.Messages.Sent.ShouldBeEmpty();
     }
 
@@ -182,7 +183,7 @@ public sealed class MessageBrowserTests
 
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Retry 2 messages?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         var frame = await terminal.WaitForTextAsync("Retried 1 of 2", AppHarness.Timeout, Ct);
         frame.ContainsText("#3 not found in the dead-letter queue").ShouldBeTrue(frame.ScreenText);
@@ -363,7 +364,7 @@ public sealed class MessageBrowserTests
         await terminal.WaitForTextAsync("2 selected", AppHarness.Timeout, Ct);
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Retry 2 messages?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         // The result stays up until OK; only then back to the list.
         var frame = await terminal.WaitForTextAsync("Retried 2 of 2.", AppHarness.Timeout, Ct);
@@ -397,7 +398,7 @@ public sealed class MessageBrowserTests
         await WaitForDetailFocusAsync(terminal, browserFocus);
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Retry message #1?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         await ClickOkAsync(terminal, "Retried 1 of 1.");
         await terminal.WaitForTextAsync("Queues (1)", AppHarness.Timeout, Ct);
@@ -413,7 +414,7 @@ public sealed class MessageBrowserTests
 
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Retry 2 messages?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         // The send is held, so the dialog settles with the lock done and the send running.
         var frame = await terminal.WaitUntilAsync(
@@ -515,7 +516,7 @@ public sealed class MessageBrowserTests
 
         await terminal.SendKeyAsync(ConsoleKey.F10, '\0', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Retry 2 messages?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
         await terminal.WaitForTextAsync("esc  Cancel", AppHarness.Timeout, Ct);
         // Escape reaches the browser through the table; it gets focus back once the confirm modal is gone.
         await AppHarness.WaitForTableFocusAsync(terminal);

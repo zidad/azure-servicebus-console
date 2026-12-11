@@ -199,6 +199,21 @@ public sealed class AppHarness
             Timeout,
             cancellationToken: Ct);
 
+    /// <summary>
+    /// Answers a confirm dialog with y once its Yes button has focus: dialogs take focus a render after their text
+    /// appears, and a y sent before that goes to the element that had focus.
+    /// </summary>
+    public static async Task ConfirmAsync(HeadlessTerminal terminal)
+    {
+        await terminal.WaitUntilAsync(
+            _ => FocusState(terminal).Focused is { } focused
+                // Markup carries its text in an attribute.
+                && Descendants(focused).Any(node => node.Text.Contains("Yes") || node.Attributes.Values.Any(value => value?.Contains("Yes") == true)),
+            Timeout,
+            cancellationToken: Ct);
+        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+    }
+
     // HeadlessTerminal exposes only the focus key, so read the render and its focused node from FocusManager.
     public static string? FocusedAttribute(HeadlessTerminal terminal, string name)
         => FocusState(terminal).Focused?.Attributes.GetValueOrDefault(name);

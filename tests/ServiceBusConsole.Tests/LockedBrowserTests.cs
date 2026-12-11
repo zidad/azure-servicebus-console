@@ -90,7 +90,7 @@ public sealed class LockedBrowserTests
 
         await terminal.SendKeyAsync(ConsoleKey.C, 'c', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Complete message #1?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
         var status = await WaitForStatusAsync(terminal, "✅ Completed message #1 · 2 still held");
         Foreground(status, "✅ Completed message #1", "Completed").ShouldBe(Theme.Success);
         terminal.Services.GetRequiredService<ActivityLog>().Entries
@@ -129,7 +129,7 @@ public sealed class LockedBrowserTests
         await terminal.SendKeyAsync(ConsoleKey.DownArrow, '\0', cancellationToken: Ct);
         await terminal.SendKeyAsync(ConsoleKey.X, 'X', ConsoleModifiers.Shift, Ct);
         await terminal.WaitForTextAsync("Move message #2 to the dead-letter queue?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
         await WaitForStatusAsync(terminal, "✅ Dead-lettered message #2 · 1 still held");
         app.Messages.Received.ShouldNotBeNull().LoseLock(3);
 
@@ -163,7 +163,7 @@ public sealed class LockedBrowserTests
 
         await terminal.SendKeyAsync(ConsoleKey.C, 'c', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Complete message #2?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
         await WaitForStatusAsync(terminal, "✅ Completed message #2 · 1 still held");
 
         frame = await WaitForCountsAsync(terminal, "3 received · 1 completed · 1 abandoned", 1);
@@ -182,7 +182,7 @@ public sealed class LockedBrowserTests
         await terminal.WaitForTextAsync("3 selected", AppHarness.Timeout, Ct);
         await terminal.SendKeyAsync(ConsoleKey.C, 'c', cancellationToken: Ct);
         await terminal.WaitForTextAsync("Complete 3 messages?", AppHarness.Timeout, Ct);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
 
         const string status = "❌ Completed 2 of 3. Failed messages stay selected: #2 Service Bus is busy · 1 still held";
         var frame = await WaitForStatusAsync(terminal, status);

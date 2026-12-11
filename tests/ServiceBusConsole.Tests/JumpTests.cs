@@ -180,7 +180,7 @@ public sealed class JumpTests
 
         var confirm = await terminal.WaitForTextAsync("PeekLock → Requeue to payments → Mark complete", AppHarness.Timeout, Ct);
         confirm.ContainsText("Retry 2 messages?").ShouldBeTrue(confirm.ScreenText);
-        await terminal.SendKeyAsync(ConsoleKey.Y, 'y', cancellationToken: Ct);
+        await AppHarness.ConfirmAsync(terminal);
         await terminal.WaitForTextAsync("Retried 2 of 2.", AppHarness.Timeout, Ct);
         app.Messages.Sent.Select(s => s.SequenceNumber).ShouldBe([1L, 2L]);
         terminal.Services.GetRequiredService<ActivityLog>().Entries
