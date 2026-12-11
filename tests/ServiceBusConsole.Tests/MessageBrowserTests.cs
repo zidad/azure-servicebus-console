@@ -442,7 +442,7 @@ public sealed class MessageBrowserTests
         await terminal.ClickAsync(frame.GetLine(y).IndexOf("⏎  OK", StringComparison.Ordinal) + 2, y, Ct);
     }
 
-    private static string Line(RazorConsole.Testing.TerminalFrame frame, string text)
+    private static string Line(TerminalFrame frame, string text)
         => frame.GetLine(Enumerable.Range(0, frame.Height).First(y => frame.GetLine(y).Contains(text)));
 
     // The detail page focuses its body after rendering; keys sent before that reach the old page.

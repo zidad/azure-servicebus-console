@@ -5,6 +5,7 @@
     <ProjectReference Include="../../lib/RazorConsole/src/RazorConsole.Testing/RazorConsole.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Using Include="RazorConsole.Core.Rendering" />
     <Using Include="ServiceBusConsole.Abstractions" />
     <Using Include="ServiceBusConsole.CommandLine" />
     <Using Include="ServiceBusConsole.Configuration" />

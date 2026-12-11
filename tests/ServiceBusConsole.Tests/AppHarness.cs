@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.Components;
@@ -6,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RazorConsole.Core.Focus;
-using RazorConsole.Core.Rendering;
+using RazorConsole.Core.Vdom;
 using RazorConsole.Testing;
 using ServiceBusConsole.Components;
 
@@ -183,9 +182,9 @@ public sealed class AppHarness
     public static Task WaitForTableFocusAsync(HeadlessTerminal terminal, string? previousKey = null)
         => terminal.WaitUntilAsync(
             // Until the previous page's table unregisters, its stale focus would pass.
-            _ => terminal.FocusKey != previousKey && FocusTargets(terminal) is var targets
-                && targets.Count(t => t.Attributes.GetValueOrDefault("data-focus-order") == "1") == 1
-                && targets.Any(t => t.Key == terminal.FocusKey && t.Attributes.GetValueOrDefault("data-focus-order") == "1"),
+            _ => terminal.FocusKey != previousKey && FocusState(terminal) is ({ } root, { } focused)
+                && FocusOrder(focused) == "1"
+                && Descendants(root).Count(node => node.Kind == VNodeKind.Element && FocusOrder(node) == "1") == 1,
             Timeout,
             cancellationToken: Ct);
 
@@ -199,24 +198,23 @@ public sealed class AppHarness
             Timeout,
             cancellationToken: Ct);
 
-    // HeadlessTerminal exposes only the focus key, so read the focused element's attributes from FocusManager.
+    // HeadlessTerminal exposes only the focus key, so read the render and its focused node from FocusManager.
     public static string? FocusedAttribute(HeadlessTerminal terminal, string name)
-        => FocusTargets(terminal).FirstOrDefault(t => t.Key == terminal.FocusKey)?.Attributes.GetValueOrDefault(name);
+        => FocusState(terminal).Focused?.Attributes.GetValueOrDefault(name);
 
-    private static IReadOnlyList<FocusTarget> FocusTargets(HeadlessTerminal terminal)
+    private static (VNode? Root, VNode? Focused) FocusState(HeadlessTerminal terminal)
     {
         var focus = terminal.Services.GetRequiredService<FocusManager>();
-        var field = typeof(FocusManager).GetField("_focusTargets", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new MissingFieldException(nameof(FocusManager), "_focusTargets");
-        if (field.GetValue(focus) is not IEnumerable targets) return [];
-        return [.. targets.Cast<object>().ToList().Select(target => target.GetType() is var type
-                && type.GetProperty("Key")?.GetValue(target) is string key
-                && type.GetProperty("Attributes")?.GetValue(target) is IReadOnlyDictionary<string, string?> attributes
-                ? new FocusTarget(key, attributes)
-                : null).OfType<FocusTarget>()];
+        return (FocusField(focus, "_root"), FocusField(focus, "_focused"));
     }
 
-    private sealed record FocusTarget(string Key, IReadOnlyDictionary<string, string?> Attributes);
+    private static VNode? FocusField(FocusManager focus, string name)
+        => (typeof(FocusManager).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new MissingFieldException(nameof(FocusManager), name)).GetValue(focus) as VNode;
+
+    private static string? FocusOrder(VNode node) => node.Attributes.GetValueOrDefault("data-focus-order");
+
+    private static IEnumerable<VNode> Descendants(VNode node) => [node, .. node.Children.SelectMany(Descendants)];
 
     /// <summary>Waits for <paramref name="text"/> to appear, then clicks its first character.</summary>
     public static Task ClickTextAsync(HeadlessTerminal terminal, string text, bool exactLine = false) =>
