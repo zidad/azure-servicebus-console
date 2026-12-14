@@ -5,7 +5,7 @@
             @if (Buttons is { } buttons)
             {
                 <Padder Padding="@(new(0, 1, 0, 0))">
-                    <Columns Gap="3">@buttons</Columns>
+                    <Flex Direction="FlexDirection.Row" Align="FlexAlign.Stretch" Gap="3">@buttons</Flex>
                 </Padder>
             }
         </Rows>
