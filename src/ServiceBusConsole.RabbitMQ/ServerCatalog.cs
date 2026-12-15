@@ -1,0 +1,32 @@
+using System.Runtime.CompilerServices;
+using EasyNetQ.Management.Client;
+using Microsoft.Extensions.Logging;
+
+namespace ServiceBusConsole.RabbitMQ;
+
+/// <summary>The configured server, its virtual hosts as its brokers.</summary>
+internal sealed class ServerCatalog(RabbitMqOptions options, IManagementClient management, ILogger<ServerCatalog> logger) : IConnectionCatalog
+{
+    private ConnectionInfo Server { get; } = new(options.Management.Authority, options.Management.AbsoluteUri);
+
+    public IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default) => new[] { Server }.ToAsyncEnumerable();
+
+    public Task<string?> GetCurrentConnectionIdAsync(CancellationToken ct = default) => Task.FromResult(Server.Id);
+
+    public IAsyncEnumerable<bool> HasBrokersAsync(string connectionId, CancellationToken ct = default) =>
+        new[] { connectionId == Server.Id }.ToAsyncEnumerable();
+
+    public async IAsyncEnumerable<BrokerInfo> GetBrokersAsync(string connectionId, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        if (connectionId != Server.Id) yield break;
+        logger.LogInformation("Listing virtual hosts on {Server}", options.Management);
+        foreach (var vhost in await management.GetVhostsAsync(ct))
+            yield return Vhost(vhost.Name);
+    }
+
+    private BrokerInfo Vhost(string name) => new()
+    {
+        Name = name,
+        Address = $"{options.Management.Authority}/{Uri.EscapeDataString(name)}",
+    };
+}
