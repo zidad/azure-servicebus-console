@@ -10,7 +10,7 @@ internal sealed class MessageService(ServiceBusClient bus, ILoggerFactory logger
     private const int MaxBatch = 250;
     private readonly ILogger _logger = loggerFactory.CreateLogger<MessageService>();
 
-    public PeekKind Kind => PeekKind.NonDestructive;
+    public Task<PeekKind> KindOfAsync(MessageSource source, CancellationToken ct = default) => Task.FromResult(PeekKind.NonDestructive);
 
     public IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekAsync(MessageSource source, int count, CancellationToken ct = default) =>
         PeekFromAsync(source, null, count, ct);

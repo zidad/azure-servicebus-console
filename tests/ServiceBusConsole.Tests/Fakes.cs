@@ -214,6 +214,12 @@ public sealed class FakeMessageService : IMessageService, IPeekService, ISeekSer
 
     public PeekKind Kind { get; set; } = PeekKind.NonDestructive;
 
+    /// <summary>Queues a peek leaves as they were whatever <see cref="Kind"/> says, like RabbitMQ's streams.</summary>
+    public HashSet<string> NonDestructiveQueues { get; } = [];
+
+    public Task<PeekKind> KindOfAsync(MessageSource source, CancellationToken ct = default) =>
+        Task.FromResult(source is MessageSource.Queue { Name: var name } && NonDestructiveQueues.Contains(name) ? PeekKind.NonDestructive : Kind);
+
     public IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekAsync(MessageSource source, int count, CancellationToken ct = default) =>
         PeekFromAsync(source, null, count, ct);
 
