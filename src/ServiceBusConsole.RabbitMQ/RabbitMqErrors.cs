@@ -40,6 +40,9 @@ internal static class RabbitMqErrors
 
     public static bool IsNotFound(Exception e) => e is UnexpectedHttpStatusCodeException { StatusCode: HttpStatusCode.NotFound };
 
+    /// <summary>AMQP's 404, from a passive declare of something that isn't there.</summary>
+    public static bool IsAmqpNotFound(Exception e) => e is OperationInterruptedException { ShutdownReason.ReplyCode: 404 };
+
     private static IEnumerable<Exception> Chain(Exception e) => e switch
     {
         AggregateException aggregate => [e, .. aggregate.InnerExceptions.SelectMany(Chain)],

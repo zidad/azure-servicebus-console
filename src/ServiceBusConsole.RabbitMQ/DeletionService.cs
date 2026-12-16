@@ -3,7 +3,10 @@ using Microsoft.Extensions.Logging;
 
 namespace ServiceBusConsole.RabbitMQ;
 
-/// <summary>Deletes queues through the management API. A deleted queue's dead-letter queue stays, as a queue of its own.</summary>
+/// <summary>
+/// Deletes queues and exchanges through the management API; deleting a subscription unbinds its queue from the exchange and
+/// keeps the queue. A deleted queue's dead-letter queue stays, as a queue of its own.
+/// </summary>
 internal sealed class DeletionService(IManagementClient management, RabbitMqOptions options, string vhost, ILogger<DeletionService> logger) : IDeletionService
 {
     public async Task DeleteQueueAsync(string queueName, CancellationToken ct = default)
@@ -23,10 +26,32 @@ internal sealed class DeletionService(IManagementClient management, RabbitMqOpti
         }
     }
 
-    // A virtual host has no topics: the UI offers these only on a broker with them.
-    public Task DeleteTopicAsync(string topicName, CancellationToken ct = default) =>
-        throw new InvalidOperationException(Strings.FormatMessageService_NotAQueue(topicName));
+    public async Task DeleteTopicAsync(string topicName, CancellationToken ct = default)
+    {
+        logger.LogWarning("Deleting exchange {Exchange} of {Vhost}", topicName, vhost);
+        try
+        {
+            await RabbitMqErrors.Management(options, async () =>
+            {
+                await management.DeleteExchangeAsync(vhost, topicName, cancellationToken: ct);
+                return true;
+            });
+        }
+        catch (Exception e) when (RabbitMqErrors.IsNotFound(e))
+        {
+            throw new InvalidOperationException(Strings.FormatMessageService_NoExchange(topicName, vhost), e);
+        }
+    }
 
-    public Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken ct = default) =>
-        throw new InvalidOperationException(Strings.FormatMessageService_NotAQueue($"{topicName}/{subscriptionName}"));
+    public async Task DeleteSubscriptionAsync(string topicName, string subscriptionName, CancellationToken ct = default)
+    {
+        logger.LogWarning("Unbinding queue {Queue} from exchange {Exchange} of {Vhost}", subscriptionName, topicName, vhost);
+        var bindings = await RabbitMqErrors.Management(options, () => management.GetQueueBindingsAsync(vhost, topicName, subscriptionName, ct));
+        foreach (var binding in bindings.Where(b => b.PropertiesKey is not null))
+            await RabbitMqErrors.Management(options, async () =>
+            {
+                await management.DeleteQueueBindingAsync(vhost, topicName, subscriptionName, binding.PropertiesKey ?? "", ct);
+                return true;
+            });
+    }
 }

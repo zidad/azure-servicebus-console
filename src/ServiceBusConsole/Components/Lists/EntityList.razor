@@ -56,7 +56,7 @@
                             var idx = i++;
                             <SelectableRow @key="Key(item)" RowIndex="@idx">
                                 @Row(item)
-                                @if (_traffic is { } traffic && TrafficEntity is { } entity) { <SpectreTD><Sparkline Points="@traffic.Of(entity(item))" /></SpectreTD> }
+                                @if (_traffic is { } traffic && TrafficEntity is { } entity) { <SpectreTD><Sparkline Points="@traffic.Of(entity(item), EntityKind)" /></SpectreTD> }
                                 <SpectreTD>@if (IsRefreshing(item)) { <Spinner /> }</SpectreTD>
                             </SelectableRow>
                         }
@@ -70,7 +70,7 @@
         @if (ShowMetrics && Current.Broker is IHasMetrics { Metrics: var metrics })
         {
             var entity = MetricsEntity(View);
-            <MetricsPanel @ref="_metricsPanel" Metrics="@metrics" Label="@MetricsLabel(entity)" Scope="@(entity is { } e ? new MetricsScope.Entity(e) : null)" OnKeyDown="@HandleKeyDown" />
+            <MetricsPanel @ref="_metricsPanel" Metrics="@metrics" Label="@MetricsLabel(entity)" Scope="@(entity is { } e ? new MetricsScope.Entity(e, EntityKind) : null)" OnKeyDown="@HandleKeyDown" />
         }
         <KeyHints Bindings="@Keys" FirstFocusOrder="3" OnKeyDown="@HandleKeyDown" />
     </Footer>
@@ -121,6 +121,9 @@
 
     /// <summary>The entity the metrics panel charts.</summary>
     [Parameter, EditorRequired] public required Func<ListView<TItem>, string?> MetricsEntity { get; set; }
+
+    /// <summary>What <see cref="MetricsEntity"/> and <see cref="TrafficEntity"/> name.</summary>
+    [Parameter] public EntityKind EntityKind { get; set; } = EntityKind.Queue;
 
     [Parameter, EditorRequired] public required Func<string?, string> MetricsLabel { get; set; }
 

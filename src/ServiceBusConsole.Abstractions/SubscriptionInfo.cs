@@ -8,6 +8,9 @@ public sealed record SubscriptionInfo
     public long DeadLetterMessageCount { get; init; }
     public long TransferMessageCount { get; init; }
 
+    /// <summary>The transport's own fields, in column order; a set accessor, so JSON without them reads as none.</summary>
+    public IReadOnlyList<EntityProperty> Properties { get; set; } = [];
+
     /// <summary>Last send or receive; null where unknown (the emulator).</summary>
     public DateTimeOffset? AccessedAt { get; init; }
 

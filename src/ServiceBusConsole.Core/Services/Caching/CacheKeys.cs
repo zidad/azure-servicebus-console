@@ -16,6 +16,6 @@ public static class CacheKeys
 
     // Spans and intervals in ISO 8601, as Azure Monitor names its grains: P1D, PT30M.
     public static string Metrics(BrokerInfo ns, MetricsScope scope, MetricsWindow window) =>
-        $"{ns.Address}/metrics/{scope.Match(_ => "namespace", e => $"entities/{e.Name}")}/"
+        $"{ns.Address}/metrics/{scope.Match(_ => "namespace", e => e.Kind is EntityKind.Topic ? $"topics/{e.Name}" : $"entities/{e.Name}")}/"
         + $"{XmlConvert.ToString(window.To - window.From)}-{XmlConvert.ToString(window.Interval)}.json";
 }

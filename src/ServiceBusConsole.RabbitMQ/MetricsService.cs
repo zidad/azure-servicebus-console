@@ -32,14 +32,30 @@ internal sealed class MetricsService(IManagementClient management, RabbitMqOptio
                 var stats = await RabbitMqErrors.Management(options, () => management.GetVhostAsync(vhost, lengths, rates, ct));
                 return Metrics(window, stats.MessageStats, stats.MessagesReadyDetails, deadLetters: null);
             },
-            async entity =>
-            {
-                var queue = await RabbitMqErrors.Management(options, () => management.GetQueueAsync(vhost, entity.Name, lengths, rates, ct));
-                var deadLetters = Topology.HasDeadLetterExchange(queue) && (await topology.GetAsync(ct)).Routes.DeadLetterQueueOf(queue.Name) is { } dlq
-                    ? (await RabbitMqErrors.Management(options, () => management.GetQueueAsync(vhost, dlq, lengths, cancellationToken: ct))).MessagesReadyDetails
-                    : null;
-                return Metrics(window, queue.MessageStats, queue.MessagesReadyDetails, deadLetters);
-            });
+            async entity => entity.Kind is EntityKind.Topic ? await ExchangeMetricsAsync(entity.Name, window, rates, ct) : await QueueMetricsAsync(entity.Name, window, lengths, rates, ct));
+    }
+
+    // An exchange keeps no messages: what came in and what it routed on.
+    private async Task<MessageMetrics> ExchangeMetricsAsync(string name, MetricsWindow window, RatesCriteria rates, CancellationToken ct)
+    {
+        var exchange = await RabbitMqErrors.Management(options, () => management.GetExchangeAsync(vhost, name, rates, ct));
+        return new()
+        {
+            Window = window,
+            Incoming = ManagementSamples.Counts(exchange.MessageStats?.PublishInDetails?.Samples, window),
+            Outgoing = ManagementSamples.Counts(exchange.MessageStats?.PublishOutDetails?.Samples, window),
+            Active = ManagementSamples.Lengths(null, window),
+            DeadLettered = ManagementSamples.Lengths(null, window),
+        };
+    }
+
+    private async Task<MessageMetrics> QueueMetricsAsync(string name, MetricsWindow window, LengthsCriteria lengths, RatesCriteria rates, CancellationToken ct)
+    {
+        var queue = await RabbitMqErrors.Management(options, () => management.GetQueueAsync(vhost, name, lengths, rates, ct));
+        var deadLetters = Topology.HasDeadLetterExchange(queue) && (await topology.GetAsync(ct)).Routes.DeadLetterQueueOf(queue.Name) is { } dlq
+            ? (await RabbitMqErrors.Management(options, () => management.GetQueueAsync(vhost, dlq, lengths, cancellationToken: ct))).MessagesReadyDetails
+            : null;
+        return Metrics(window, queue.MessageStats, queue.MessagesReadyDetails, deadLetters);
     }
 
     public async IAsyncEnumerable<EntityTraffic> GetIncomingByEntityAsync(MetricsWindow window, [EnumeratorCancellation] CancellationToken ct = default)
@@ -55,7 +71,8 @@ internal sealed class MetricsService(IManagementClient management, RabbitMqOptio
                 incoming[queue.Name] = ManagementSamples.Counts(queue.MessageStats?.PublishDetails?.Samples, window);
             if (page >= result.PageCount) break;
         }
-        yield return new EntityTraffic { Window = window, Incoming = incoming };
+        // Exchanges are named apart from queues; their listing takes no sample criteria, so their sparklines stay empty.
+        yield return new EntityTraffic { Window = window, Incoming = incoming, Topics = new Dictionary<string, IReadOnlyList<MetricPoint>>() };
     }
 
     private static (LengthsCriteria Lengths, RatesCriteria Rates) Criteria(MetricsWindow window)

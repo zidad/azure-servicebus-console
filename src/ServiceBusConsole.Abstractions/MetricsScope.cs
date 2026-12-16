@@ -8,7 +8,7 @@ public abstract record MetricsScope
         public override T Match<T>(Func<Broker, T> broker, Func<Entity, T> entity) => broker(this);
     }
 
-    public sealed record Entity(string Name) : MetricsScope
+    public sealed record Entity(string Name, EntityKind Kind = EntityKind.Queue) : MetricsScope
     {
         public override T Match<T>(Func<Broker, T> broker, Func<Entity, T> entity) => entity(this);
     }

@@ -523,6 +523,16 @@ public sealed class FakeStandardNamespace(BrokerInfo info, FakeServices services
     public ITransactionService Transactions => Services.Transactions;
 }
 
+/// <summary>Like a RabbitMQ virtual host: dead letters, topics, metrics and deletion; no transactions, scheduled or transfer counts.</summary>
+public sealed class FakeTopicsNamespace(BrokerInfo info, FakeServices services)
+    : FakeBroker(info, services), IHasDeadLetters, IHasTopics, IHasMetrics, IHasDeletion
+{
+    public IDeadLetterService DeadLetters => DeadLetterService;
+    public ITopicService Topics => Services.Topics;
+    public IMetricsService Metrics => Services.Metrics;
+    public IDeletionService Deletion => Services.Deletion;
+}
+
 /// <summary>Queues and messages only: no dead letters, topics, metrics, deletion, transactions, scheduled or transfer counts.</summary>
 public sealed class FakeQueuesOnlyNamespace(BrokerInfo info, FakeServices services) : FakeBroker(info, services);
 

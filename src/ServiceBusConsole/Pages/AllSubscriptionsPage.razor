@@ -16,6 +16,7 @@
             Matches="@((s, text) => s.TopicName.Contains(text, StringComparison.OrdinalIgnoreCase) || s.Name.Contains(text, StringComparison.OrdinalIgnoreCase))"
             Focus="@(NavState is { TopicName: { } topic, SubscriptionName: { } name } ? $"{topic}/{name}" : null)"
             TrafficEntity="@(s => s.TopicName)"
+            EntityKind="EntityKind.Topic"
             MetricsEntity="@(view => view.Focused?.TopicName)"
             MetricsLabel="@(t => $"{Icons.Topic} {PageStrings.FormatList_MetricsTopic(t)}")"
             OpenLabel="@($"{Icons.Message} {PageStrings.Key_Messages}")"
@@ -29,7 +30,8 @@
         <SpectreTH Align="Justify.Left"><SortHeader Label="@PageStrings.List_ColumnSubscription" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH>
         <SpectreTH Align="Justify.Right"><SortHeader Label="@Strings.Active" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH>
         @if (HasDeadLetters) { <SpectreTH Align="Justify.Right"><SortHeader Label="@Strings.Dlq" Icon="@Icons.DeadLetter" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH> }
-        <SpectreTH Align="Justify.Right"><SortHeader Label="@PageStrings.List_ColumnTransfer" Icon="@Icons.Transfer" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH>
+        @if (HasTransfers) { <SpectreTH Align="Justify.Right"><SortHeader Label="@PageStrings.List_ColumnTransfer" Icon="@Icons.Transfer" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH> }
+        @foreach (var column in PropertyColumns) { <SpectreTH Align="Justify.Left">@column.Label</SpectreTH> }
     </Headers>
     <Row Context="s">
         <SpectreTD data-padding="@Gutter.Cell"><DeadLetterMark Count="@(HasDeadLetters ? s.DeadLetterMessageCount : 0)" /></SpectreTD>
@@ -37,7 +39,8 @@
         <SpectreTD>@s.Name</SpectreTD>
         <SpectreTD Align="Justify.Right"><CountCell Value="@s.ActiveMessageCount" Highlight="@_changes.Highlight(s, "Active")" /></SpectreTD>
         @if (HasDeadLetters) { <SpectreTD Align="Justify.Right"><CountCell Value="@s.DeadLetterMessageCount" Color="@Theme.Danger" Bold="true" Highlight="@_changes.Highlight(s, "DLQ")" /></SpectreTD> }
-        <SpectreTD Align="Justify.Right"><CountCell Value="@s.TransferMessageCount" Color="@Theme.Transfer" Highlight="@_changes.Highlight(s, "Transfer")" /></SpectreTD>
+        @if (HasTransfers) { <SpectreTD Align="Justify.Right"><CountCell Value="@s.TransferMessageCount" Color="@Theme.Transfer" Highlight="@_changes.Highlight(s, "Transfer")" /></SpectreTD> }
+        @foreach (var column in PropertyColumns) { <SpectreTD Align="Justify.Left">@_properties.Text(s, column.Id)</SpectreTD> }
     </Row>
 </EntityList>
 
@@ -62,6 +65,12 @@
 
 @code {
     private bool HasDeadLetters => Current.Broker is IHasDeadLetters;
+
+    private bool HasTransfers => Current.Broker is IHasTransferQueues;
+
+    private readonly PropertyColumns<SubscriptionInfo> _properties = new(s => s.Properties);
+
+    private IReadOnlyList<(string Id, string Label)> PropertyColumns => _properties.Of(_list?.View.Items);
 
     private ITopicService Topics => Current.Broker is IHasTopics { Topics: var topics } ? topics : throw new InvalidOperationException(PageStrings.FormatList_NoTopics(Terms.Broker.OneInText));
 

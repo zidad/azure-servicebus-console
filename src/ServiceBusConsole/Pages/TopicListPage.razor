@@ -16,6 +16,7 @@
             Matches="@((t, text) => t.Name.Contains(text, StringComparison.OrdinalIgnoreCase))"
             Focus="@NavState.TopicName"
             TrafficEntity="@(t => t.Name)"
+            EntityKind="EntityKind.Topic"
             MetricsEntity="@(view => view.FocusedKey)"
             MetricsLabel="@(t => $"{Icons.Topic} {PageStrings.FormatList_MetricsTopic(t)}")"
             OpenLabel="@($"{Icons.Subscription} {Strings.Subscriptions}")"
@@ -26,12 +27,14 @@
     <Headers Context="list">
         <SpectreTH Align="Justify.Left"><Columns><SortHeader Label="@PageStrings.List_ColumnTopic" Sort="_sort" OnSorted="@list.Sorted" /><ColumnFilter Filter="@list.Filter" /></Columns></SpectreTH>
         <SpectreTH Align="Justify.Right"><SortHeader Label="@Strings.Subscriptions" Icon="@Icons.Subscription" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH>
-        <SpectreTH Align="Justify.Right"><SortHeader Label="@PageStrings.List_ColumnScheduled" Icon="@Icons.Scheduled" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH>
+        @if (HasScheduled) { <SpectreTH Align="Justify.Right"><SortHeader Label="@PageStrings.List_ColumnScheduled" Icon="@Icons.Scheduled" Sort="_sort" OnSorted="@list.Sorted" /></SpectreTH> }
+        @foreach (var column in PropertyColumns) { <SpectreTH Align="Justify.Left">@column.Label</SpectreTH> }
     </Headers>
     <Row Context="t">
         <SpectreTD>@t.Name</SpectreTD>
         <SpectreTD Align="Justify.Right"><CountCell Value="@t.SubscriptionCount" Highlight="@_changes.Highlight(t, "Subscriptions")" /></SpectreTD>
-        <SpectreTD Align="Justify.Right"><CountCell Value="@t.ScheduledMessageCount" Color="@Theme.Scheduled" Highlight="@_changes.Highlight(t, "Scheduled")" /></SpectreTD>
+        @if (HasScheduled) { <SpectreTD Align="Justify.Right"><CountCell Value="@t.ScheduledMessageCount" Color="@Theme.Scheduled" Highlight="@_changes.Highlight(t, "Scheduled")" /></SpectreTD> }
+        @foreach (var column in PropertyColumns) { <SpectreTD Align="Justify.Left">@_properties.Text(t, column.Id)</SpectreTD> }
     </Row>
 </EntityList>
 
@@ -46,6 +49,12 @@
 
 @code {
     private ITopicService Topics => Current.Broker is IHasTopics { Topics: var topics } ? topics : throw new InvalidOperationException(PageStrings.FormatList_NoTopics(Terms.Broker.OneInText));
+
+    private bool HasScheduled => Current.Broker is IHasScheduledMessages;
+
+    private readonly PropertyColumns<TopicInfo> _properties = new(t => t.Properties);
+
+    private IReadOnlyList<(string Id, string Label)> PropertyColumns => _properties.Of(_list?.View.Items);
 
     private EntityList<TopicInfo>? _list;
     private AsyncCommand<string>? _deleteTopic;

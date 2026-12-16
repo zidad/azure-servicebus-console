@@ -135,27 +135,35 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     public async IAsyncEnumerable<int> SendCopiesAsync(
         MessageSource source, IReadOnlyList<MessageInfo> messages, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var queue = source.SendTarget;
+        // A subscription's copies go to its exchange as they were first published, as Service Bus sends them to the topic.
+        Func<MessageInfo, Target> target = source.Match<Func<MessageInfo, Target>>(
+            q => _ => Target.Queue(q.Name),
+            s => m => new Target(s.Topic, RabbitMqMessageInfo.OriginalRoutingKey(m)));
         await using var channel = await amqp.OpenChannelAsync(confirms: true, ct);
         var sent = 0;
         foreach (var chunk in messages.Chunk(PageSize))
         {
             foreach (var message in chunk)
-                await PublishAsync(channel, queue, RabbitMqMessageInfo.CopyOf(message), message.Body, ct);
+                await PublishAsync(channel, target(message), RabbitMqMessageInfo.CopyOf(message), message.Body, ct);
             sent += chunk.Length;
-            logger.LogInformation("Sent {Sent}/{Total} copies to {Queue}", sent, messages.Count, queue);
+            logger.LogInformation("Sent {Sent}/{Total} copies to {Target}", sent, messages.Count, source.SendTarget);
             yield return sent;
         }
     }
 
     public async IAsyncEnumerable<int> SendAsync(string queueOrTopic, IReadOnlyList<OutgoingMessage> messages, [EnumeratorCancellation] CancellationToken ct = default)
     {
+        // A queue by that name wins over an exchange, as the command line resolves names; to an exchange the subject is the routing key.
+        Func<OutgoingMessage, Target> target =
+            await ExistsAsync((channel, c) => channel.QueueDeclarePassiveAsync(queueOrTopic, c), ct) ? _ => Target.Queue(queueOrTopic)
+            : await ExistsAsync((channel, c) => channel.ExchangeDeclarePassiveAsync(queueOrTopic, c), ct) ? m => new Target(queueOrTopic, m.Subject)
+            : throw new InvalidOperationException(Strings.FormatMessageService_NoQueueOrExchange(queueOrTopic, amqp.Vhost));
         await using var channel = await amqp.OpenChannelAsync(confirms: true, ct);
         var sent = 0;
         foreach (var chunk in messages.Chunk(PageSize))
         {
             foreach (var message in chunk)
-                await PublishAsync(channel, queueOrTopic, PropertiesOf(message), message.Body, ct);
+                await PublishAsync(channel, target(message), PropertiesOf(message), message.Body, ct);
             sent += chunk.Length;
             logger.LogInformation("Sent {Sent}/{Total} new messages to {Queue}", sent, messages.Count, queueOrTopic);
             yield return sent;
@@ -187,16 +195,39 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     }
 
     // Straight to the queue through the default exchange; mandatory, so a missing queue fails instead of dropping it.
-    private async Task PublishAsync(IChannel channel, string queue, BasicProperties properties, ReadOnlyMemory<byte> body, CancellationToken ct)
+    private async Task PublishAsync(IChannel channel, Target target, BasicProperties properties, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
         try
         {
-            await channel.BasicPublishAsync("", queue, mandatory: true, properties, body, ct);
+            await channel.BasicPublishAsync(target.Exchange, target.RoutingKey, mandatory: true, properties, body, ct);
         }
         catch (PublishException e) when (e.IsReturn)
         {
-            throw new InvalidOperationException(Strings.FormatMessageService_NoQueue(queue, amqp.Vhost), e);
+            throw new InvalidOperationException(target.Exchange == ""
+                ? Strings.FormatMessageService_NoQueue(target.RoutingKey, amqp.Vhost)
+                : Strings.FormatMessageService_Unroutable(target.Exchange, target.RoutingKey), e);
         }
+    }
+
+    // A passive declare that finds nothing closes its channel, so each gets its own.
+    private async Task<bool> ExistsAsync(Func<IChannel, CancellationToken, Task> declare, CancellationToken ct)
+    {
+        await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
+        try
+        {
+            await declare(channel, ct);
+            return true;
+        }
+        catch (OperationInterruptedException e) when (RabbitMqErrors.IsAmqpNotFound(e))
+        {
+            return false;
+        }
+    }
+
+    // Where a publish goes: the default exchange routes a queue's own name to it.
+    private readonly record struct Target(string Exchange, string RoutingKey)
+    {
+        public static Target Queue(string name) => new("", name);
     }
 
     private static BasicProperties PropertiesOf(OutgoingMessage message) => new()
@@ -231,10 +262,10 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
         }
     }
 
-    // This broker has no topics, so every source is a queue: its own, or the one its dead letters go to.
+    // Every source is a queue: its own, a subscription's bound queue, or the one its dead letters go to.
     private async Task<string> QueueOfAsync(MessageSource source, CancellationToken ct)
     {
-        var queue = source.Match(q => q.Name, s => throw new ArgumentException(Strings.FormatMessageService_NotAQueue(s.DisplayName), nameof(source)));
+        var queue = source.Match(q => q.Name, s => s.Name);
         if (!source.IsDlq) return queue;
         var (_, routes) = await topology.GetAsync(ct);
         return routes.DeadLetterQueueOf(queue) ?? throw new InvalidOperationException(Strings.FormatMessageService_NoDeadLetterQueue(queue));
