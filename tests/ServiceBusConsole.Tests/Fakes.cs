@@ -268,6 +268,8 @@ public sealed class FakeMessageService : IMessageService, IPeekService, ISeekSer
         return Received = new FakeLockedMessages(this, batch, batch.ToAsyncEnumerable());
     }
 
+    public bool PassingRaisesDeliveryCount { get; set; } = true;
+
     public ILockedMessages StartLocking(MessageSource deadLetters, IReadOnlyCollection<MessageKey> keys, CancellationToken ct = default)
     {
         var lockable = Messages.Where(m => keys.Contains(m.Key) && !LockedElsewhere.Contains(m.Number()))

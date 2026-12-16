@@ -178,6 +178,10 @@
     <value>Messages ahead of them are locked briefly
 and released (their delivery count goes up by 1).</value>
   </data>
+  <data name="RetryText_PeekNoteRequeued" xml:space="preserve">
+    <value>Messages ahead of them are held briefly
+and put back, marked redelivered.</value>
+  </data>
   <data name="RetryText_ReceivedNote" xml:space="preserve">
     <value>Receive-and-delete already removed the originals.</value>
   </data>

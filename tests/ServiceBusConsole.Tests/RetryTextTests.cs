@@ -5,7 +5,7 @@ public sealed class RetryTextTests
     [Test]
     public void Fields_PeekedWithTransactions_MoveFromTheDeadLetterQueueInTransactions()
     {
-        var fields = RetryText.Fields(BrowseMode.Peek, new MessageSource.Queue("orders", IsDlq: true), transactional: true);
+        var fields = RetryText.Fields(BrowseMode.Peek, new MessageSource.Queue("orders", IsDlq: true), transactional: true, passingRaisesDeliveryCount: true);
 
         fields.Select(f => f.Label).ShouldBe(["From", "To", "How", "Note"]);
         fields[0].Value.ShouldBe("orders DLQ");
@@ -16,9 +16,14 @@ public sealed class RetryTextTests
     }
 
     [Test]
+    public void Fields_Peeked_WhereGivingBackKeepsTheDeliveryCount_SayTheyArePutBack() =>
+        RetryText.Fields(BrowseMode.Peek, new MessageSource.Queue("orders", IsDlq: true), transactional: false, passingRaisesDeliveryCount: false)[3].Value
+            .ShouldBe("Messages ahead of them are held briefly\nand put back, marked redelivered.");
+
+    [Test]
     public void Fields_LockedWithoutTransactions_SendThenComplete()
     {
-        var fields = RetryText.Fields(BrowseMode.Locked, new MessageSource.Queue("orders", IsDlq: true), transactional: false);
+        var fields = RetryText.Fields(BrowseMode.Locked, new MessageSource.Queue("orders", IsDlq: true), transactional: false, passingRaisesDeliveryCount: true);
 
         fields.Select(f => f.Label).ShouldBe(["From", "To", "How"]);
         fields[2].Value.ShouldStartWith("Requeue to orders → Mark complete\nSent, then completed: at least once.");
@@ -27,7 +32,7 @@ public sealed class RetryTextTests
     [Test]
     public void Fields_ReceivedFromASubscription_RequeueToTheTopic()
     {
-        var fields = RetryText.Fields(BrowseMode.Received, new MessageSource.Subscription("events", "audit"), transactional: true);
+        var fields = RetryText.Fields(BrowseMode.Received, new MessageSource.Subscription("events", "audit"), transactional: true, passingRaisesDeliveryCount: true);
 
         fields.Select(f => (f.Label, f.Value)).ShouldBe(
         [

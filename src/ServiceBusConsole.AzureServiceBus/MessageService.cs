@@ -65,6 +65,8 @@ internal sealed class MessageService(ServiceBusClient bus, ILoggerFactory logger
     // Bounds how far Retry scans a dead-letter queue for the messages it was asked to lock.
     private const int MaxLockScan = 5000;
 
+    public bool PassingRaisesDeliveryCount => true;
+
     public ILockedMessages StartLocking(MessageSource deadLetters, IReadOnlyCollection<MessageKey> keys, CancellationToken ct = default)
     {
         // Abandoning the messages it passes would dead-letter unrelated ones in an active queue.
