@@ -43,6 +43,7 @@ public sealed class RabbitMqMessageInfoTests
             {
                 ["source"] = Utf8("seed"), ["attempt"] = 2, ["tags"] = new List<object?> { Utf8("a"), Utf8("b") },
                 ["x-delivery-count"] = 4L, ["x-acquired-count"] = 5L, ["x-dotnet-pub-seq-no"] = 9UL, ["x-death"] = new List<object?> { Death },
+                ["x-first-death-queue"] = Utf8("orders"), ["x-last-death-reason"] = Utf8("rejected"),
             },
         }), MessageState.Peeked);
 

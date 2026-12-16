@@ -108,4 +108,7 @@
   <data name="RabbitMqMessageInfo_Offset" xml:space="preserve">
     <value>Offset</value>
   </data>
+  <data name="MessageService_NoDeadLetterQueue" xml:space="preserve">
+    <value>{queue} has no dead-letter queue of its own: set x-dead-letter-exchange or a dead-letter policy routing to one queue</value>
+  </data>
 </root>

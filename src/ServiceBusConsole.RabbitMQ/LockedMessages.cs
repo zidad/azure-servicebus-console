@@ -42,6 +42,64 @@ internal sealed class LockedMessages : ILockedMessages
         return locked;
     }
 
+    /// <summary>
+    /// Starts taking messages from the front until it holds every one of <paramref name="keys"/>, by position: the ones it
+    /// passes stay unacknowledged meanwhile, so the scan never meets them again, and go back once it ends.
+    /// </summary>
+    public static LockedMessages StartScan(AmqpConnection amqp, Task<string> queue, IReadOnlyCollection<MessageKey> keys, ILogger logger, CancellationToken ct)
+    {
+        var locked = new LockedMessages(amqp, logger);
+        locked._receive = locked.ScanAsync(queue, keys, ct);
+        return locked;
+    }
+
+    private async Task ScanAsync(Task<string> queueName, IReadOnlyCollection<MessageKey> keys, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
+        var token = linked.Token;
+        var wanted = keys.ToHashSet();
+        var passed = new List<ulong>();
+        Exception? error = null;
+        try
+        {
+            var queue = await queueName;
+            var channel = await _channel;
+            while (wanted.Count > 0 && await GetAsync(channel, queue, token) is { } result)
+            {
+                var message = RabbitMqMessageInfo.From(result, MessageState.Locked);
+                if (!wanted.Remove(message.Key))
+                {
+                    passed.Add(result.DeliveryTag);
+                    continue;
+                }
+                _holding[message.Key] = result.DeliveryTag;
+                await _held.Writer.WriteAsync(message, token);
+            }
+            _logger.LogInformation("Scan of {Queue} holds {Held} of {Wanted}, passed {Passed}", queue, _holding.Count, keys.Count, passed.Count);
+            await ReleaseAsync(channel, passed);
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+        _held.Writer.TryComplete(error);
+    }
+
+    // One by one: a multiple nack would also give back the messages the scan holds.
+    private async Task ReleaseAsync(IChannel channel, IReadOnlyList<ulong> tags)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            foreach (var tag in tags)
+                if (channel.IsOpen) await channel.BasicNackAsync(tag, multiple: false, requeue: true);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<IChannel> OpenAsync(AmqpConnection amqp)
     {
         var channel = await amqp.OpenChannelAsync(confirms: false, _cts.Token);
@@ -132,8 +190,9 @@ internal sealed class LockedMessages : ILockedMessages
         if (_channel is { IsCompletedSuccessfully: true, Result: var channel })
         {
             channel.ChannelShutdownAsync -= OnShutdownAsync;
-            // Tag 0 with multiple: every message still held, back in order.
-            if (channel.IsOpen && !_holding.IsEmpty)
+            // Tag 0 with multiple: every message still held, and any a cancelled scan passed, back in order. Closing the
+            // channel would give them back too, but raise their delivery count.
+            if (channel.IsOpen)
             {
                 _logger.LogInformation("Giving back {Count} held messages", _holding.Count);
                 await channel.BasicNackAsync(0, multiple: true, requeue: true);

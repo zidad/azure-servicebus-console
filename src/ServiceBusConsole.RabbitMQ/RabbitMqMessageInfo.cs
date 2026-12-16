@@ -54,7 +54,7 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
             DeadLetterErrorDescription = death is null ? null
                 : Strings.FormatRabbitMqMessageInfo_DeadLettered(Field(death, "queue"), Field(death, "count")),
             Properties = [.. headers
-                .Where(h => h.Key != DeathHeader && !Restamped.Contains(h.Key))
+                .Where(h => !IsDeathHeader(h.Key) && !Restamped.Contains(h.Key))
                 .Select(h => KeyValuePair.Create(h.Key, Text(h.Value)))],
             TransportProperties = [.. TransportFields(exchange, routingKey, redelivered, offset, props)],
         };
@@ -90,6 +90,9 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
         if (props.Expiration is { } expiration)
             yield return new("expiration", Strings.RabbitMqMessageInfo_Expiration, JsonValue.Create(expiration));
     }
+
+    // x-death and the first and last death it sums up: shown as the dead-letter reason, kept on copies.
+    private static bool IsDeathHeader(string key) => key == DeathHeader || key.StartsWith("x-first-death-", StringComparison.Ordinal) || key.StartsWith("x-last-death-", StringComparison.Ordinal);
 
     // Most recent first, as the broker writes them.
     private static IEnumerable<IDictionary<string, object?>> Deaths(IDictionary<string, object?> headers) =>

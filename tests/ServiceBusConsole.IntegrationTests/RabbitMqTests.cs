@@ -244,6 +244,92 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
+    public async Task ADeadLetterQueue_IsItsQueuesDeadLetterSide_NotARowOfItsOwn()
+    {
+        const string vhost = "it-dlx-list";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        await SendAsync(broker, "orders.dlq", "dead one", "dead two");
+
+        await Eventually(async () => await broker.Queues.GetQueuesAsync(Ct).ToListAsync(Ct) is var queues
+            && queues.Select(q => q.Name).SequenceEqual(["orders", "payments"])
+            && queues[0].DeadLetterMessageCount == 2 && queues[1].DeadLetterMessageCount == 0);
+        broker.ShouldBeAssignableTo<IHasDeadLetters>();
+    }
+
+    [Test]
+    public async Task DeadLettering_LandsOnTheQueuesDeadLetterSide_AndPurgingItLeavesTheQueue()
+    {
+        const string vhost = "it-dlx-reject";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        await SendAsync(broker, "orders", "poison", "fine");
+
+        await using (var locked = broker.Messages.StartReceiving(Queue("orders"), 1, Ct))
+            await locked.DeadLetterAsync(await locked.Held.ReadAsync(Ct), "unused", Ct);
+
+        IReadOnlyList<MessageInfo> deadLetters = [];
+        await Eventually(async () => (deadLetters = await PeekAsync(broker, DeadLetters("orders"))).Count > 0);
+        deadLetters.ShouldHaveSingleItem().DeadLetterReason.ShouldBe("rejected");
+        (await broker.Messages.PurgeAsync(DeadLetters("orders"), Ct).LastAsync(Ct)).ShouldBe(1);
+        (await PeekAsync(broker, DeadLetters("orders"))).ShouldBeEmpty();
+        (await PeekAsync(broker, Queue("orders"))).ShouldHaveSingleItem().BodyText.ShouldBe("fine");
+    }
+
+    [Test]
+    public async Task LockingDeadLetters_HoldsTheChosenOnes_AndRetryMovesThemBackInOrder()
+    {
+        const string vhost = "it-dlx-retry";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        await SendAsync(broker, "orders.dlq", "a", "b", "c", "d");
+        var peeked = await PeekAsync(broker, DeadLetters("orders"));
+
+        var deadLetters = broker.ShouldBeAssignableTo<IHasDeadLetters>().ShouldNotBeNull().DeadLetters;
+        await using (var locked = deadLetters.StartLocking(DeadLetters("orders"), [peeked[1].Key, peeked[3].Key], Ct))
+        {
+            var held = await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct);
+            held.Select(m => m.BodyText).ShouldBe(["b", "d"]);
+
+            (await broker.Messages.SendCopiesAsync(Queue("orders"), held, Ct).LastAsync(Ct)).ShouldBe(2);
+            foreach (var message in held)
+                await locked.CompleteAsync(message, Ct);
+        }
+
+        (await PeekAsync(broker, DeadLetters("orders"))).Select(m => m.BodyText).ShouldBe(["a", "c"]);
+        (await PeekAsync(broker, Queue("orders"))).Select(m => m.BodyText).ShouldBe(["b", "d"]);
+    }
+
+    [Test]
+    public async Task ADeadLetterPolicy_RoutesLikeTheArgument()
+    {
+        const string vhost = "it-dlx-policy";
+        await CreateVhostAsync(vhost);
+        await DeclareAsync("billing", vhost: vhost);
+        await DeclareAsync("billing.dlq", vhost: vhost);
+        await brokers.Management.CreatePolicyAsync(vhost, "billing-dlx",
+            new PolicyInfo("^billing$", new PolicyDefinition(DeadLetterExchange: "", DeadLetterRoutingKey: "billing.dlq"), ApplyMode.Queues, 0), Ct);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        await SendAsync(broker, "billing.dlq", "dead");
+
+        await Eventually(async () => await broker.Queues.GetQueuesAsync(Ct).ToListAsync(Ct) is [{ Name: "billing" } billing]
+            && billing.DeadLetterMessageCount == 1);
+        (await PeekAsync(broker, DeadLetters("billing"))).ShouldHaveSingleItem().BodyText.ShouldBe("dead");
+    }
+
+    [Test]
+    public async Task AQueueWithoutADeadLetterQueue_SaysHowToGetOne()
+    {
+        const string vhost = "it-dlx-none";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => PeekAsync(broker, DeadLetters("payments")));
+
+        failure.Message.ShouldBe("payments has no dead-letter queue of its own: set x-dead-letter-exchange or a dead-letter policy routing to one queue");
+    }
+
+    [Test]
     public async Task Copies_KeepTheProperties_AndTheOriginalsStay()
     {
         await DeclareAsync("it-copy");
@@ -326,11 +412,15 @@ public sealed class RabbitMqTests(Brokers brokers)
 
     private static MessageSource.Queue Queue(string name) => new(name);
 
+    private static MessageSource.Queue DeadLetters(string queue) => new(queue, IsDlq: true);
+
     private static Task SendAsync(IBroker broker, string queue, params string[] bodies) =>
         broker.Messages.SendAsync(queue, [.. bodies.Select(b => new OutgoingMessage { Body = System.Text.Encoding.UTF8.GetBytes(b) })], Ct).LastAsync(Ct).AsTask();
 
-    private static async Task<IReadOnlyList<MessageInfo>> PeekAsync(IBroker broker, string queue, int count = 100) =>
-        [.. (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.PeekAsync(Queue(queue), count, Ct).ToListAsync(Ct)).SelectMany(p => p)];
+    private static Task<IReadOnlyList<MessageInfo>> PeekAsync(IBroker broker, string queue, int count = 100) => PeekAsync(broker, Queue(queue), count);
+
+    private static async Task<IReadOnlyList<MessageInfo>> PeekAsync(IBroker broker, MessageSource source, int count = 100) =>
+        [.. (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.PeekAsync(source, count, Ct).ToListAsync(Ct)).SelectMany(p => p)];
 
     private static async Task<IReadOnlyList<MessageInfo>> ReceiveAllAsync(IBroker broker, string queue) =>
         [.. (await broker.Messages.ReceiveAndDeleteAsync(Queue(queue), 100, Ct).ToListAsync(Ct)).SelectMany(p => p)];
@@ -339,6 +429,17 @@ public sealed class RabbitMqTests(Brokers brokers)
     {
         await brokers.Management.CreateVhostAsync(vhost, Ct);
         await brokers.Management.CreatePermissionAsync(vhost, brokers.RabbitMq.User, new PermissionInfo(), Ct);
+    }
+
+    // orders dead-letters through the direct exchange dlx to orders.dlq; payments has no dead-letter exchange.
+    private async Task CreateDeadLetteringAsync(string vhost)
+    {
+        await CreateVhostAsync(vhost);
+        await brokers.Management.CreateExchangeAsync(vhost, "dlx", new ExchangeInfo("direct"), Ct);
+        await DeclareAsync("orders.dlq", vhost: vhost);
+        await brokers.Management.CreateQueueBindingAsync(vhost, "dlx", "orders.dlq", new BindingInfo("orders.dlq"), Ct);
+        await DeclareAsync("orders", arguments: new() { ["x-dead-letter-exchange"] = "dlx", ["x-dead-letter-routing-key"] = "orders.dlq" }, vhost: vhost);
+        await DeclareAsync("payments", vhost: vhost);
     }
 
     // Connections show in the management API a moment after they open.
