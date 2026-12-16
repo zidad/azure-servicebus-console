@@ -1,24 +1,22 @@
 using System.Runtime.CompilerServices;
-using EasyNetQ.Management.Client;
 using Microsoft.Extensions.Logging;
 
 namespace ServiceBusConsole.RabbitMQ;
 
-/// <summary>Queues of a virtual host from the management API, a page of 100 per request.</summary>
-internal sealed class QueueService(IManagementClient management, RabbitMqOptions options, string vhost, ILogger<QueueService> logger) : IQueueService
+/// <summary>Queues of a virtual host with their counts; a queue's own dead-letter queue is its dead-letter count, not a row.</summary>
+internal sealed class QueueService(Topology topology, string vhost, ILogger<QueueService> logger) : IQueueService
 {
-    private const int PageSize = 100;
-
     public async IAsyncEnumerable<QueueInfo> GetQueuesAsync([EnumeratorCancellation] CancellationToken ct = default)
     {
         logger.LogInformation("Listing queues of {Vhost}", vhost);
-        for (var page = 1; ; page++)
-        {
-            var criteria = new PageCriteria(page, PageSize);
-            var result = await RabbitMqErrors.Management(options, () => management.GetQueuesByPageAsync(vhost, criteria, ct));
-            foreach (var queue in result.Items)
-                yield return new QueueInfo { Name = queue.Name, ActiveMessageCount = queue.Messages };
-            if (page >= result.PageCount) yield break;
-        }
+        var (queues, routes) = await topology.GetAsync(ct);
+        var counts = queues.ToDictionary(q => q.Name, q => q.Messages);
+        foreach (var queue in queues.Where(q => !routes.IsDeadLetterQueue(q.Name)))
+            yield return new QueueInfo
+            {
+                Name = queue.Name,
+                ActiveMessageCount = queue.Messages,
+                DeadLetterMessageCount = routes.DeadLetterQueueOf(queue.Name) is { } deadLetters ? counts.GetValueOrDefault(deadLetters) : 0,
+            };
     }
 }

@@ -11,8 +11,8 @@ using RabbitMQ.Client.Exceptions;
 namespace ServiceBusConsole.RabbitMQ;
 
 /// <summary>Messages over AMQP: a channel per operation, publishes confirmed by the broker. Queue types from the management API.</summary>
-internal sealed class MessageService(AmqpConnection amqp, IManagementClient management, RabbitMqOptions options, ILogger<MessageService> logger)
-    : IMessageService, IPeekService
+internal sealed class MessageService(AmqpConnection amqp, IManagementClient management, RabbitMqOptions options, Topology topology, ILogger<MessageService> logger)
+    : IMessageService, IPeekService, IDeadLetterService
 {
     private const int PageSize = 100;
 
@@ -28,7 +28,7 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     /// </summary>
     public async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekAsync(MessageSource source, int count, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var queue = QueueOf(source);
+        var queue = await QueueOfAsync(source, ct);
         logger.LogInformation("Peeking {Count} from {Queue}", count, queue);
         var pages = await TypeOfAsync(queue, ct) == QueueType.Stream ? PeekStreamAsync(queue, count, ct) : PeekQueueAsync(queue, count, ct);
         await foreach (var page in pages)
@@ -104,6 +104,16 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     {
         logger.LogInformation("Receiving {Count} from {Source} unacknowledged", count, source.DisplayName);
         return LockedMessages.Start(amqp, ConsumableAsync(source, ct), count, logger, ct);
+    }
+
+    /// <summary>
+    /// Receives from the front, holding the messages at the positions <paramref name="keys"/> name (a peek's delivery tags,
+    /// which count from 1 on each channel) and giving back the ones it passes once it has them all.
+    /// </summary>
+    public ILockedMessages StartLocking(MessageSource deadLetters, IReadOnlyCollection<MessageKey> keys, CancellationToken ct = default)
+    {
+        logger.LogInformation("Locking {Count} dead letters of {Source} by a scan", keys.Count, deadLetters.DisplayName);
+        return LockedMessages.StartScan(amqp, ConsumableAsync(deadLetters, ct), keys, logger, ct);
     }
 
     public async IAsyncEnumerable<int> SendCopiesAsync(
@@ -189,7 +199,7 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     /// <summary>The queue, unless it is a stream: a stream keeps its messages, so it has nothing to receive or purge.</summary>
     private async Task<string> ConsumableAsync(MessageSource source, CancellationToken ct)
     {
-        var queue = QueueOf(source);
+        var queue = await QueueOfAsync(source, ct);
         return await TypeOfAsync(queue, ct) == QueueType.Stream ? throw new InvalidOperationException(Strings.FormatMessageService_Stream(queue)) : queue;
     }
 
@@ -205,7 +215,12 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
         }
     }
 
-    // This broker has no topics, so every source is a queue.
-    private static string QueueOf(MessageSource source) =>
-        source.Match(q => q.Name, s => throw new ArgumentException(Strings.FormatMessageService_NotAQueue(s.DisplayName), nameof(source)));
+    // This broker has no topics, so every source is a queue: its own, or the one its dead letters go to.
+    private async Task<string> QueueOfAsync(MessageSource source, CancellationToken ct)
+    {
+        var queue = source.Match(q => q.Name, s => throw new ArgumentException(Strings.FormatMessageService_NotAQueue(s.DisplayName), nameof(source)));
+        if (!source.IsDlq) return queue;
+        var (_, routes) = await topology.GetAsync(ct);
+        return routes.DeadLetterQueueOf(queue) ?? throw new InvalidOperationException(Strings.FormatMessageService_NoDeadLetterQueue(queue));
+    }
 }

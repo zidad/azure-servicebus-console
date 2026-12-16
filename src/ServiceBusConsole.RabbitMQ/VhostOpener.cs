@@ -11,11 +11,12 @@ internal sealed class VhostOpener(
     {
         loggers.CreateLogger<VhostOpener>().LogInformation("Opening virtual host {Vhost} on {Server}", info.Name, options.Management);
         var amqp = new AmqpConnection(options, info.Name);
-        IQueueService queues = new QueueService(management, options, info.Name, loggers.CreateLogger<QueueService>());
+        var topology = new Topology(management, options, info.Name);
+        IQueueService queues = new QueueService(topology, info.Name, loggers.CreateLogger<QueueService>());
         return new VhostBroker(
             info,
             amqp,
             decorators.Aggregate(queues, (service, decorator) => decorator.Decorate(info, service)),
-            new MessageService(amqp, management, options, loggers.CreateLogger<MessageService>()));
+            new MessageService(amqp, management, options, topology, loggers.CreateLogger<MessageService>()));
     }
 }
