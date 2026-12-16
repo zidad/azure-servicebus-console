@@ -29,6 +29,25 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
+    public async Task VirtualHostsAndQueues_CarryTheirSettings()
+    {
+        const string vhost = "it-settings";
+        await brokers.Management.CreateVhostAsync(vhost, new VhostInfo(Description: "The shop", DefaultQueueType: EasyNetQ.Management.Client.Model.QueueType.Quorum), Ct);
+        await brokers.Management.CreatePermissionAsync(vhost, brokers.RabbitMq.User, new PermissionInfo(), Ct);
+        await DeclareAsync("orders", vhost: vhost);
+        await DeclareAsync("audit", "stream", vhost: vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+
+        var server = await brokers.RabbitMqServer.GetConnectionsAsync(Ct).SingleAsync(Ct);
+        var listed = await brokers.RabbitMqServer.GetBrokersAsync(server.Id ?? "", Ct).SingleAsync(v => v.Name == vhost, Ct);
+        var queues = await broker.Queues.GetQueuesAsync(Ct).ToDictionaryAsync(q => q.Name, cancellationToken: Ct);
+
+        listed.Properties.Select(p => (p.Id, p.Value)).ShouldBe([("defaultQueueType", "quorum"), ("description", "The shop")]);
+        queues["orders"].Properties.Select(p => (p.Id, p.Value, p.Healthy)).ShouldBe([("type", "quorum", null), ("consumers", "0", null), ("state", "running", true)]);
+        queues["audit"].Properties[0].Value.ShouldBe("stream");
+    }
+
+    [Test]
     public async Task AVirtualHostWithAnEscapedName_IsListedAndOpened()
     {
         const string vhost = "it shop/1";

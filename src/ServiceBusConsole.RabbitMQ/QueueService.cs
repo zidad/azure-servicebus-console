@@ -17,6 +17,7 @@ internal sealed class QueueService(Topology topology, string vhost, ILogger<Queu
                 Name = queue.Name,
                 ActiveMessageCount = queue.Messages,
                 DeadLetterMessageCount = routes.DeadLetterQueueOf(queue.Name) is { } deadLetters ? counts.GetValueOrDefault(deadLetters) : 0,
+                Properties = RabbitMqProperties.Of(queue),
             };
     }
 }
