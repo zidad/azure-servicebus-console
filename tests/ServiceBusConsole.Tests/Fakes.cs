@@ -484,14 +484,16 @@ public abstract class FakeBroker(BrokerInfo info, FakeServices services) : IBrok
 }
 
 /// <summary>Like the local emulator: topics, but no metrics, deletion or transactions.</summary>
-public sealed class FakeEmulatorNamespace(FakeServices services) : FakeBroker(BrokerInfo.Emulator, services), IHasDeadLetters, IHasTopics
+public sealed class FakeEmulatorNamespace(FakeServices services)
+    : FakeBroker(BrokerInfo.Emulator, services), IHasDeadLetters, IHasTopics, IHasScheduledMessages, IHasTransferQueues
 {
     public IDeadLetterService DeadLetters => DeadLetterService;
     public ITopicService Topics => Services.Topics;
 }
 
 /// <summary>Like the Basic tier: metrics and deletion, no topics or transactions.</summary>
-public sealed class FakeBasicNamespace(BrokerInfo info, FakeServices services) : FakeBroker(info, services), IHasDeadLetters, IHasMetrics, IHasDeletion
+public sealed class FakeBasicNamespace(BrokerInfo info, FakeServices services)
+    : FakeBroker(info, services), IHasDeadLetters, IHasMetrics, IHasDeletion, IHasScheduledMessages, IHasTransferQueues
 {
     public IDeadLetterService DeadLetters => DeadLetterService;
     public IMetricsService Metrics => Services.Metrics;
@@ -500,7 +502,7 @@ public sealed class FakeBasicNamespace(BrokerInfo info, FakeServices services) :
 
 /// <summary>Like the Standard and Premium tiers: every feature.</summary>
 public sealed class FakeStandardNamespace(BrokerInfo info, FakeServices services)
-    : FakeBroker(info, services), IHasDeadLetters, IHasTopics, IHasMetrics, IHasDeletion, IHasTransactions
+    : FakeBroker(info, services), IHasDeadLetters, IHasTopics, IHasMetrics, IHasDeletion, IHasTransactions, IHasScheduledMessages, IHasTransferQueues
 {
     public IDeadLetterService DeadLetters => DeadLetterService;
     public ITopicService Topics => Services.Topics;
@@ -509,7 +511,7 @@ public sealed class FakeStandardNamespace(BrokerInfo info, FakeServices services
     public ITransactionService Transactions => Services.Transactions;
 }
 
-/// <summary>Queues and messages only: no dead letters, topics, metrics, deletion or transactions.</summary>
+/// <summary>Queues and messages only: no dead letters, topics, metrics, deletion, transactions, scheduled or transfer counts.</summary>
 public sealed class FakeQueuesOnlyNamespace(BrokerInfo info, FakeServices services) : FakeBroker(info, services);
 
 public sealed class FakeBrokerOpener(Func<BrokerInfo, IBroker> open) : IBrokerOpener

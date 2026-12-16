@@ -330,6 +330,21 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
+    public async Task DeletingAQueue_LeavesItsDeadLetterQueue_AsAQueueOfItsOwn()
+    {
+        const string vhost = "it-delete";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        var deletion = broker.ShouldBeAssignableTo<IHasDeletion>().ShouldNotBeNull().Deletion;
+
+        await deletion.DeleteQueueAsync("orders", Ct);
+
+        (await broker.Queues.GetQueuesAsync(Ct).Select(q => q.Name).ToListAsync(Ct)).ShouldBe(["orders.dlq", "payments"]);
+        (await Should.ThrowAsync<InvalidOperationException>(() => deletion.DeleteQueueAsync("orders", Ct))).Message
+            .ShouldBe($"No queue orders in virtual host {vhost}");
+    }
+
+    [Test]
     public async Task Copies_KeepTheProperties_AndTheOriginalsStay()
     {
         await DeclareAsync("it-copy");

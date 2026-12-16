@@ -4,7 +4,7 @@ namespace ServiceBusConsole.AzureServiceBus.Emulator;
 
 /// <summary>The local emulator: topics, but no management API (no deletion), no metrics and no transactions.</summary>
 internal sealed class EmulatorNamespace(ServiceBusClient bus, IQueueService queues, ITopicService topics, MessageService messages)
-    : IBroker, IHasPeek, IHasSeek, IHasDeadLetters, IHasTopics
+    : IBroker, IHasPeek, IHasSeek, IHasDeadLetters, IHasTopics, IHasScheduledMessages, IHasTransferQueues
 {
     public BrokerInfo Info => BrokerInfo.Emulator;
     public IQueueService Queues => queues;

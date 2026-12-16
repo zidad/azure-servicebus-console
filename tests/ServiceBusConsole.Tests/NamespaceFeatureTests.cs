@@ -27,6 +27,20 @@ public sealed class NamespaceFeatureTests
     }
 
     [Test]
+    public async Task WithoutScheduledOrTransferCounts_NoSuchColumns()
+    {
+        var app = new AppHarness();
+        app.OpenNamespace = info => new FakeQueuesOnlyNamespace(info, app.Services);
+        app.Queues.Queues.Add(new QueueInfo { Name = "orders", ActiveMessageCount = 1 });
+        await using var terminal = await app.OpenQueuesAsync();
+
+        var frame = await terminal.WaitForTextAsync("Queues (1)", AppHarness.Timeout, Ct);
+
+        frame.ContainsText("Scheduled").ShouldBeFalse(frame.ScreenText);
+        frame.ContainsText("Transfer").ShouldBeFalse(frame.ScreenText);
+    }
+
+    [Test]
     public async Task WithoutDeadLetters_NoDlqColumnPurgeOrTab_AndTheBrowserPeeksTheActiveQueue()
     {
         var app = new AppHarness();

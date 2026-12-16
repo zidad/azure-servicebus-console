@@ -4,7 +4,7 @@ namespace ServiceBusConsole.AzureServiceBus;
 
 /// <summary>A namespace in Azure: what every tier has, metrics and deletion included.</summary>
 internal abstract class AzureNamespace(BrokerInfo info, ServiceBusClient bus, AzureServices services)
-    : IBroker, IHasPeek, IHasSeek, IHasDeadLetters, IHasMetrics, IHasDeletion
+    : IBroker, IHasPeek, IHasSeek, IHasDeadLetters, IHasMetrics, IHasDeletion, IHasScheduledMessages, IHasTransferQueues
 {
     public BrokerInfo Info => info;
     public IQueueService Queues => services.Queues;
