@@ -18,8 +18,13 @@ public sealed class MetricsRange(FileCache cache)
 
     public TimeSpan Span { get; private set; } = TimeSpan.FromDays(1);
 
-    public bool CanWiden => Span < All[^1];
-    public bool CanNarrow => Span > All[0];
+    /// <summary>The span shown where metrics go back at most <paramref name="max"/>: the longest step up to both; the shortest when none fits.</summary>
+    public TimeSpan Within(TimeSpan max) => Allowed(max).LastOrDefault(s => s <= Span, All[0]);
+
+    public bool CanWiden(TimeSpan max) => Within(max) < Allowed(max)[^1];
+    public bool CanNarrow(TimeSpan max) => Within(max) > All[0];
+
+    private static TimeSpan[] Allowed(TimeSpan max) => All.Where(s => s <= max).DefaultIfEmpty(All[0]).ToArray();
 
     /// <summary><paramref name="span"/> moved <paramref name="steps"/> along <see cref="Steps"/>, stopping at either end.</summary>
     public static TimeSpan Step(TimeSpan span, int steps) =>
@@ -48,11 +53,13 @@ public sealed class MetricsRange(FileCache cache)
         if (await cache.LoadAsync<TimeSpan>(Key) is [var span] && All.Contains(span)) Span = span;
     }
 
-    /// <summary>Steps the span at once; the returned task saves it.</summary>
-    public Task StepAsync(int steps)
+    /// <summary>Steps the span shown at once, no further than <paramref name="max"/>; the returned task saves it.</summary>
+    public Task StepAsync(int steps, TimeSpan max)
     {
-        var span = Step(Span, steps);
-        if (span == Span) return Task.CompletedTask;
+        var allowed = Allowed(max);
+        var shown = Within(max);
+        var span = allowed[Math.Clamp(Array.IndexOf(allowed, shown) + steps, 0, allowed.Length - 1)];
+        if (span == shown) return Task.CompletedTask;
         Span = span;
         return cache.SaveAsync(Key, [span]);
     }

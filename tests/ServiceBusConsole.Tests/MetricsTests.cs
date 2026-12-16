@@ -139,16 +139,36 @@ public sealed class MetricsTests
         var range = new MetricsRange(cache);
         range.Span.ShouldBe(TimeSpan.FromDays(1));
 
-        await range.StepAsync(2);
-        await range.StepAsync(-10);
-        await range.StepAsync(1);
+        await range.StepAsync(2, Unlimited);
+        await range.StepAsync(-10, Unlimited);
+        await range.StepAsync(1, Unlimited);
 
         var next = new MetricsRange(cache);
         await next.LoadAsync();
         next.Span.ShouldBe(TimeSpan.FromHours(3));
-        next.CanNarrow.ShouldBeTrue();
-        next.CanWiden.ShouldBeTrue();
+        next.CanNarrow(Unlimited).ShouldBeTrue();
+        next.CanWiden(Unlimited).ShouldBeTrue();
     }
+
+    [Test]
+    public async Task Range_StaysWithinWhatTheBrokerKeeps_AndStepsFromWhatItShows()
+    {
+        var range = new MetricsRange(NewCache());
+        await range.StepAsync(2, Unlimited);
+
+        range.Within(TimeSpan.FromHours(8)).ShouldBe(TimeSpan.FromHours(6));
+        range.CanWiden(TimeSpan.FromHours(8)).ShouldBeFalse();
+        range.Within(TimeSpan.FromMinutes(10)).ShouldBe(TimeSpan.FromHours(1));
+        range.CanNarrow(TimeSpan.FromMinutes(10)).ShouldBeFalse();
+
+        await range.StepAsync(1, TimeSpan.FromHours(8));
+        range.Span.ShouldBe(TimeSpan.FromDays(7));
+
+        await range.StepAsync(-1, TimeSpan.FromHours(8));
+        range.Span.ShouldBe(TimeSpan.FromHours(3));
+    }
+
+    private static readonly TimeSpan Unlimited = TimeSpan.MaxValue;
 
     [Test]
     [Arguments(9_999, "#,0.#")]

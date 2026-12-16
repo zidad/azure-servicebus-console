@@ -5,6 +5,8 @@ namespace ServiceBusConsole.Core.Services.Caching;
 /// <summary>The cached metrics of the same span and interval still inside the window first, then the live ones.</summary>
 public sealed class CachingMetricsService(IMetricsService inner, BrokerInfo ns, FileCache cache) : IMetricsService
 {
+    public Task<MetricsRetention> GetRetentionAsync(CancellationToken ct = default) => inner.GetRetentionAsync(ct);
+
     public async IAsyncEnumerable<MessageMetrics> GetMetricsAsync(MetricsScope scope, MetricsWindow window, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var key = CacheKeys.Metrics(ns, scope, window);

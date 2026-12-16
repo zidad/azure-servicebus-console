@@ -56,6 +56,10 @@ public sealed class FakeConnectionCatalog : IConnectionCatalog
 
 public sealed class FakeMetricsService : IMetricsService
 {
+    public MetricsRetention Retention { get; set; } = new(TimeSpan.FromDays(93), TimeSpan.FromDays(93));
+
+    public Task<MetricsRetention> GetRetentionAsync(CancellationToken ct = default) => Task.FromResult(Retention);
+
     /// <summary>Every scope loaded, in order.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<MetricsScope> Requested { get; } = [];
 

@@ -293,6 +293,40 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
+    public async Task Metrics_CountWhatWasSentAndTaken_AndTheBacklogOfBothSides()
+    {
+        const string vhost = "it-metrics";
+        await CreateDeadLetteringAsync(vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        var metrics = broker.ShouldBeAssignableTo<IHasMetrics>().ShouldNotBeNull().Metrics;
+        var orders = new MetricsScope.Entity("orders");
+        // A counter's sample shows once its increment has passed; RabbitMQ keeps 5 s samples for 10 minutes.
+        static MetricsWindow Window() => MetricsWindow.Last(TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(10), DateTimeOffset.UtcNow);
+
+        await SendAsync(broker, "orders", "a", "b", "c");
+        await using (var locked = broker.Messages.StartReceiving(Queue("orders"), 1, Ct))
+            await locked.DeadLetterAsync(await locked.Held.ReadAsync(Ct), "unused", Ct);
+
+        var seen = "";
+        await Eventually(async () =>
+        {
+            var queue = await metrics.GetMetricsAsync(orders, Window(), Ct).SingleAsync(Ct);
+            seen = $"incoming {queue.Incoming.Sum(p => p.Value)}, outgoing {queue.Outgoing.Sum(p => p.Value)}, "
+                + $"active {string.Join(' ', queue.Active.Select(p => p.Value))}, dead-lettered {string.Join(' ', queue.DeadLettered.Select(p => p.Value))}";
+            return queue.Incoming.Sum(p => p.Value) == 3 && queue.Outgoing.Sum(p => p.Value) >= 1
+                && queue.Active is [.., { Value: >= 2 }] && queue.DeadLettered is [.., { Value: 1 }];
+        }, () => seen);
+        var window = Window();
+        var vhostMetrics = await metrics.GetMetricsAsync(new MetricsScope.Broker(), window, Ct).SingleAsync(Ct);
+        var traffic = await metrics.GetIncomingByEntityAsync(window, Ct).SingleAsync(Ct);
+
+        (await metrics.GetRetentionAsync(Ct)).ShouldBe(new MetricsRetention(TimeSpan.FromDays(1), TimeSpan.FromHours(1)));
+        vhostMetrics.Incoming.Sum(p => p.Value).ShouldBe(3);
+        traffic.Of("orders").Sum(p => p.Value).ShouldBe(3);
+        traffic.Of("payments").Sum(p => p.Value).ShouldBe(0);
+    }
+
+    [Test]
     public async Task LockingDeadLetters_HoldsTheChosenOnes_AndRetryMovesThemBackInOrder()
     {
         const string vhost = "it-dlx-retry";
@@ -492,12 +526,12 @@ public sealed class RabbitMqTests(Brokers brokers)
             arguments: new Dictionary<string, object?>(arguments ?? []) { ["x-queue-type"] = type }, cancellationToken: Ct);
     }
 
-    private static async Task Eventually(Func<Task<bool>> condition)
+    private static async Task Eventually(Func<Task<bool>> condition, Func<string>? seen = null)
     {
         var until = DateTime.UtcNow.AddSeconds(30);
         while (!await condition())
         {
-            if (DateTime.UtcNow > until) throw new TimeoutException("The condition did not hold within 30 s.");
+            if (DateTime.UtcNow > until) throw new TimeoutException($"The condition did not hold within 30 s. {seen?.Invoke()}");
             await Task.Delay(500, Ct);
         }
     }

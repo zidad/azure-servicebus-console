@@ -1,6 +1,6 @@
 namespace ServiceBusConsole.Abstractions;
 
-/// <summary>A namespace with Azure Monitor metrics; the local emulator has none.</summary>
+/// <summary>A broker with metrics; the Service Bus emulator has none.</summary>
 public interface IHasMetrics
 {
     IMetricsService Metrics { get; }

@@ -20,6 +20,9 @@ internal sealed class VhostOpener(
             new MessageService(amqp, management, options, topology, loggers.CreateLogger<MessageService>()),
             decorators.Aggregate<IBrokerDecorator, IDeletionService>(
                 new DeletionService(management, options, info.Name, loggers.CreateLogger<DeletionService>()),
+                (service, decorator) => decorator.Decorate(info, service)),
+            decorators.Aggregate<IBrokerDecorator, IMetricsService>(
+                new MetricsService(management, options, topology, info.Name, loggers.CreateLogger<MetricsService>()),
                 (service, decorator) => decorator.Decorate(info, service)));
     }
 }

@@ -35,10 +35,10 @@
                 <Columns>
                     @if (_metrics?.IsRefreshing == true) { <Spinner /> } else { <Markup Content=" " /> }
                     <KeyButton Content="[-]" OnClick="@(() => { StepRange(1); })" FocusOrder="@FocusOrder" OnKeyDown="@OnKeyDown"
-                               FocusedColor="@Theme.Accent" ForegroundColor="@(Range.CanWiden ? Color.Default : Theme.Muted)" />
-                    <Markup Content="@MetricsRange.Label(Range.Span)" Foreground="@Theme.Muted" />
+                               FocusedColor="@Theme.Accent" ForegroundColor="@(Range.CanWiden(Max) ? Color.Default : Theme.Muted)" />
+                    <Markup Content="@MetricsRange.Label(Range.Within(Max))" Foreground="@Theme.Muted" />
                     <KeyButton Content="[+]" OnClick="@(() => { StepRange(-1); })" FocusOrder="@FocusOrder" OnKeyDown="@OnKeyDown"
-                               FocusedColor="@Theme.Accent" ForegroundColor="@(Range.CanNarrow ? Color.Default : Theme.Muted)" />
+                               FocusedColor="@Theme.Accent" ForegroundColor="@(Range.CanNarrow(Max) ? Color.Default : Theme.Muted)" />
                 </Columns>
             </Flex>
         </Flex>
@@ -100,6 +100,12 @@
     private MessageMetrics? _metrics;
     private string? _error;
 
+    // Loaded once per broker; nothing is charted until then, so the first load already fits the broker's range.
+    private IMetricsService? _retentionOf;
+    private MetricsRetention? _retention;
+
+    private TimeSpan Max => _retention is { } retention && Scope is { } scope ? retention.Of(scope) : TimeSpan.MaxValue;
+
     private int HalfWidth => (Viewport.Width - Gap) / 2;
 
     // The axes take two columns beyond Width.
@@ -134,7 +140,7 @@
     public bool StepRange(int steps)
     {
         if (_target is not ({ }, { }, _, _)) return false;
-        _ = Range.StepAsync(steps);
+        _ = Range.StepAsync(steps, Max);
         Retarget();
         StateHasChanged();
         return true;
@@ -148,7 +154,15 @@
 
     private void Retarget()
     {
-        var target = (Metrics, Scope, Range.Span, MetricsChart.Interval(Range.Span, MetricsChart.PlotColumns(ChartWidth)));
+        if (Metrics is { } service && service != _retentionOf)
+        {
+            _retentionOf = service;
+            _retention = null;
+            _ = LoadRetentionAsync(service);
+        }
+        var span = Range.Within(Max);
+        (IMetricsService? Metrics, MetricsScope? Scope, TimeSpan Span, TimeSpan Interval) target =
+            (_retention is null ? null : Metrics, Scope, span, MetricsChart.Interval(span, MetricsChart.PlotColumns(ChartWidth)));
         if (target == _target) return;
         var sameScope = (target.Metrics, target.Scope) == (_target.Metrics, _target.Scope);
         _target = target;
@@ -193,6 +207,27 @@
             Logger.LogWarning(ex, "Loading metrics of {Scope} failed", scope);
             await InvokeAsync(() => Show(ct, null, ErrorLine(ex)));
         }
+    }
+
+    private async Task LoadRetentionAsync(IMetricsService service)
+    {
+        MetricsRetention retention;
+        try
+        {
+            retention = await service.GetRetentionAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Loading the metrics retention failed; charting every range");
+            retention = new(TimeSpan.MaxValue, TimeSpan.MaxValue);
+        }
+        await InvokeAsync(() =>
+        {
+            if (service != _retentionOf) return;
+            _retention = retention;
+            Retarget();
+            StateHasChanged();
+        });
     }
 
     private void Show(CancellationToken ct, MessageMetrics? metrics, string? error)
