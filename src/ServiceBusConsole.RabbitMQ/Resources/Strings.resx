@@ -111,4 +111,7 @@
   <data name="MessageService_NoDeadLetterQueue" xml:space="preserve">
     <value>{queue} has no dead-letter queue of its own: set x-dead-letter-exchange or a dead-letter policy routing to one queue</value>
   </data>
+  <data name="MessageService_SeekNeedsStream" xml:space="preserve">
+    <value>{queue} is not a stream: only a stream numbers its messages, so other queues are peeked from the front</value>
+  </data>
 </root>

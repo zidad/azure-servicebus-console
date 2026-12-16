@@ -12,7 +12,7 @@ namespace ServiceBusConsole.RabbitMQ;
 
 /// <summary>Messages over AMQP: a channel per operation, publishes confirmed by the broker. Queue types from the management API.</summary>
 internal sealed class MessageService(AmqpConnection amqp, IManagementClient management, RabbitMqOptions options, Topology topology, ILogger<MessageService> logger)
-    : IMessageService, IPeekService, IDeadLetterService
+    : IMessageService, IPeekService, ISeekService, IDeadLetterService
 {
     private const int PageSize = 100;
 
@@ -30,8 +30,19 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     {
         var queue = await QueueOfAsync(source, ct);
         logger.LogInformation("Peeking {Count} from {Queue}", count, queue);
-        var pages = await TypeOfAsync(queue, ct) == QueueType.Stream ? PeekStreamAsync(queue, count, ct) : PeekQueueAsync(queue, count, ct);
+        var pages = await TypeOfAsync(queue, ct) == QueueType.Stream ? PeekStreamAsync(queue, "first", count, ct) : PeekQueueAsync(queue, count, ct);
         await foreach (var page in pages)
+            yield return page;
+    }
+
+    /// <summary>A stream from <paramref name="position"/>, its offset; other queues keep no numbers to start at.</summary>
+    public async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekFromAsync(
+        MessageSource source, long position, int count, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var queue = await QueueOfAsync(source, ct);
+        if (await TypeOfAsync(queue, ct) != QueueType.Stream) throw new InvalidOperationException(Strings.FormatMessageService_SeekNeedsStream(queue));
+        logger.LogInformation("Peeking {Count} from {Queue} at offset {Offset}", count, queue, position);
+        await foreach (var page in PeekStreamAsync(queue, position, count, ct))
             yield return page;
     }
 
@@ -50,7 +61,8 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
         }
     }
 
-    private async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekStreamAsync(string queue, int count, [EnumeratorCancellation] CancellationToken ct)
+    /// <param name="offset">Where to start: <c>first</c>, or an offset.</param>
+    private async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekStreamAsync(string queue, object offset, int count, [EnumeratorCancellation] CancellationToken ct)
     {
         await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
         await channel.BasicQosAsync(0, (ushort)Math.Min(count, PageSize), global: false, ct);
@@ -63,7 +75,7 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
             await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
         };
         await channel.BasicConsumeAsync(queue, autoAck: false, consumerTag: "", noLocal: false, exclusive: false,
-            arguments: new Dictionary<string, object?> { ["x-stream-offset"] = "first" }, consumer, ct);
+            arguments: new Dictionary<string, object?> { ["x-stream-offset"] = offset }, consumer, ct);
 
         var page = new List<MessageInfo>();
         for (var n = 0; n < count && await NextAsync(deliveries.Reader, ct) is { } message; n++)
