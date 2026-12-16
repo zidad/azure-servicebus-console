@@ -12,7 +12,8 @@ public record MessageInfo
 
     public required MessageState State { get; init; }
     public string MessageId { get; init; } = "";
-    public DateTimeOffset EnqueuedTime { get; init; }
+    /// <summary>Null when the message carries none: RabbitMQ stamps it only when the publisher or a broker interceptor sets it.</summary>
+    public DateTimeOffset? EnqueuedTime { get; init; }
     public string ContentType { get; init; } = "";
     public string Subject { get; init; } = "";
     public ReadOnlyMemory<byte> Body { get; init; }

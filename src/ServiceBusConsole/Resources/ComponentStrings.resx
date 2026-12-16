@@ -116,7 +116,7 @@
     <value>Messages stay locked (renewed automatically) until you complete, abandon, dead-letter or requeue them.</value>
   </data>
   <data name="FetchDialog_FromSequence" xml:space="preserve">
-    <value>From sequence # (optional)</value>
+    <value>From # (optional)</value>
   </data>
   <data name="FetchDialog_CountInvalid" xml:space="preserve">
     <value>Enter a number between 1 and {max}.</value>

@@ -45,7 +45,7 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
             Key = offset is { } position ? MessageKey.From(position) : new(deliveryTag.ToString(CultureInfo.InvariantCulture)),
             State = state,
             MessageId = props.MessageId ?? "",
-            EnqueuedTime = props.IsTimestampPresent() ? DateTimeOffset.FromUnixTimeSeconds(props.Timestamp.UnixTime) : default,
+            EnqueuedTime = props.IsTimestampPresent() ? DateTimeOffset.FromUnixTimeSeconds(props.Timestamp.UnixTime) : null,
             ContentType = props.ContentType ?? "",
             Subject = props.Type ?? "",
             Body = body.ToArray(),

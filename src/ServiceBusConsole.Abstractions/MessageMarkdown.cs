@@ -18,7 +18,7 @@ public static class MessageMarkdown
             .Append(Bullet("State", message.State.ToString()))
             .Append(Bullet("Subject", Text(message.Subject)))
             .Append(Bullet("Content type", Text(message.ContentType)))
-            .Append(Bullet("Enqueued", ContextText.Time(message.EnqueuedTime)))
+            .Append(Bullet("Enqueued", message.EnqueuedTime is { } enqueued ? ContextText.Time(enqueued) : "(none)"))
             .Append(Bullet("Delivery count", message.DeliveryCount.ToString(CultureInfo.InvariantCulture)));
         if (message.DeadLetterReason is { } reason) sb.Append(Bullet("Dead-letter reason", Text(reason)));
         if (message.DeadLetterErrorDescription is { } description) sb.Append(Bullet("Dead-letter description", Text(description)));

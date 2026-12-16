@@ -132,6 +132,22 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
+    public async Task AStream_IsPeekedFromAnOffset_AndOtherQueuesSayTheyCannot()
+    {
+        await DeclareAsync("it-stream-seek", "stream");
+        await DeclareAsync("it-seek-quorum");
+        await using var broker = brokers.OpenRabbitMq();
+        await SendAsync(broker, "it-stream-seek", "a", "b", "c", "d");
+        var seek = broker.ShouldBeAssignableTo<IHasSeek>().ShouldNotBeNull().Seek;
+
+        var fromTwo = (await seek.PeekFromAsync(Queue("it-stream-seek"), 2, 100, Ct).ToListAsync(Ct)).SelectMany(p => p).ToList();
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await seek.PeekFromAsync(Queue("it-seek-quorum"), 2, 100, Ct).ToListAsync(Ct));
+
+        fromTwo.Select(m => (m.Key.Value, m.BodyText)).ShouldBe([("2", "c"), ("3", "d")]);
+        failure.Message.ShouldBe("it-seek-quorum is not a stream: only a stream numbers its messages, so other queues are peeked from the front");
+    }
+
+    [Test]
     public async Task AStream_CannotBeReceivedOrPurged_AndStaysReadable()
     {
         await DeclareAsync("it-stream-keep", "stream");

@@ -5,6 +5,11 @@ namespace ServiceBusConsole.UI;
 /// <summary>"12 min ago": how long ago a time was, in its largest whole unit, for lists; details show the absolute time.</summary>
 public static class RelativeTime
 {
+    /// <summary>Empty for a message without a time.</summary>
+    public static string Ago(DateTimeOffset? time, DateTimeOffset now) => time is { } at ? Ago(at, now) : "";
+
+    public static string Full(DateTimeOffset? time, DateTimeOffset now) => time is { } at ? Full(at, now) : "";
+
     public static string Ago(DateTimeOffset time, DateTimeOffset now) => (now - time) switch
     {
         var d when d < TimeSpan.FromSeconds(1) => UIStrings.RelativeTime_Now,

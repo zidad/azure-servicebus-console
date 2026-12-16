@@ -11,9 +11,11 @@ public static partial class TraceLinks
 {
     public const string Portal = "https://portal.azure.com/";
 
-    /// <summary>From an hour before the message was enqueued to a day after.</summary>
+    /// <summary>From an hour before the message was enqueued to a day after; without a time, the last week.</summary>
     public static (DateTimeOffset Start, DateTimeOffset End) Window(MessageInfo message) =>
-        (message.EnqueuedTime.ToUniversalTime().AddHours(-1), message.EnqueuedTime.ToUniversalTime().AddDays(1));
+        message.EnqueuedTime is { } enqueued
+            ? (enqueued.ToUniversalTime().AddHours(-1), enqueued.ToUniversalTime().AddDays(1))
+            : (DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow);
 
     public static string Query(TraceContext trace) =>
         $"""

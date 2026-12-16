@@ -75,6 +75,10 @@ public sealed class RabbitMqMessageInfoTests
     }
 
     [Test]
+    public void NoTimestamp_NoEnqueuedTime() =>
+        RabbitMqMessageInfo.From(Result(new BasicProperties()), MessageState.Peeked).EnqueuedTime.ShouldBeNull();
+
+    [Test]
     public void ACopy_KeepsTheProperties_AndDropsTheStampedHeaders()
     {
         var message = RabbitMqMessageInfo.From(Result(new BasicProperties

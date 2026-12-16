@@ -14,7 +14,7 @@ public static class MessageJson
         ["state"] = message.State.ToString(),
         ["subject"] = message.Subject,
         ["contentType"] = message.ContentType,
-        ["enqueuedTime"] = ContextText.Time(message.EnqueuedTime),
+        ["enqueuedTime"] = message.EnqueuedTime is { } enqueued ? ContextText.Time(enqueued) : null,
         ["deliveryCount"] = message.DeliveryCount,
         ["deadLetterReason"] = message.DeadLetterReason,
         ["deadLetterErrorDescription"] = message.DeadLetterErrorDescription,
