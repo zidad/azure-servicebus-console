@@ -63,4 +63,10 @@
   <data name="RelativeTime_DaysAgo" xml:space="preserve">
     <value>{days} d ago</value>
   </data>
+  <data name="IncomingTraffic_Hours" xml:space="preserve">
+    <value>{hours} h</value>
+  </data>
+  <data name="IncomingTraffic_Minutes" xml:space="preserve">
+    <value>{minutes} min</value>
+  </data>
 </root>

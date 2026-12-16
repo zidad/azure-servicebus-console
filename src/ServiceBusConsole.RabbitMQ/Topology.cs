@@ -15,7 +15,7 @@ internal sealed class Topology(IManagementClient management, RabbitMqOptions opt
         for (var page = 1; ; page++)
         {
             var criteria = new PageCriteria(page, PageSize);
-            var result = await RabbitMqErrors.Management(options, () => management.GetQueuesByPageAsync(vhost, criteria, ct));
+            var result = await RabbitMqErrors.Management(options, () => management.GetQueuesByPageAsync(vhost, criteria, cancellationToken: ct));
             queues.AddRange(result.Items);
             if (page >= result.PageCount) break;
         }
@@ -29,6 +29,8 @@ internal sealed class Topology(IManagementClient management, RabbitMqOptions opt
             bindings.Where(b => b.DestinationType == "queue").Select(b => new BindingRoute(b.Source, b.Destination, b.RoutingKey)));
         return (queues, routes);
     }
+
+    public static bool HasDeadLetterExchange(Queue queue) => DeadLetterSetting(queue, "dead-letter-exchange") is not null;
 
     // The queue's x- argument wins over its policy's key of the same name.
     private static string? DeadLetterSetting(Queue queue, string key) =>

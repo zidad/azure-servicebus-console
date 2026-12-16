@@ -224,6 +224,27 @@ public sealed class MetricsPanelTests
     }
 
     [Test]
+    public async Task ABrokerKeepingAnHourOfQueueMetrics_ChartsAnHour_AndItsSparklinesSpanIt()
+    {
+        var app = new AppHarness();
+        app.Queues.Queues.Add(new QueueInfo { Name = "orders" });
+        app.Metrics.TrafficEntities.Add("orders");
+        app.Metrics.Retention = new(TimeSpan.FromDays(1), TimeSpan.FromHours(1));
+        await using var terminal = await app.OpenAzureAsync(ConsoleKey.F1);
+
+        var frame = await terminal.WaitUntilAsync(f => ChartsShown(f, "📬 queue orders", "-60m") && f.ContainsText("Incoming · 1 h"),
+            AppHarness.Timeout, cancellationToken: Ct);
+        frame.ContainsText("last 1 h").ShouldBeTrue(frame.ScreenText);
+        app.Metrics.Windows.ShouldAllBe(w => w.To - w.From == TimeSpan.FromHours(1));
+        var loads = app.Metrics.Windows.Count;
+
+        await Key(terminal, '_');
+        await Task.Delay(app.MetricsOptions.RangeDebounce * 3, Ct);
+
+        app.Metrics.Windows.Count.ShouldBe(loads);
+    }
+
+    [Test]
     public async Task Minus_GoesIntoAFilterBeingEdited_AfterEnter_PlusZoomsIn()
     {
         var app = new AppHarness();

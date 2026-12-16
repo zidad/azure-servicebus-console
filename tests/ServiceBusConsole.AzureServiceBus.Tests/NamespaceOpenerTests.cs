@@ -90,6 +90,8 @@ public sealed class NamespaceOpenerTests
 
             public IAsyncEnumerable<EntityTraffic> GetIncomingByEntityAsync(MetricsWindow window, CancellationToken ct = default) =>
                 inner.GetIncomingByEntityAsync(window, ct);
+
+            public Task<MetricsRetention> GetRetentionAsync(CancellationToken ct = default) => inner.GetRetentionAsync(ct);
         }
 
         public sealed class Deletion(IDeletionService inner) : IDeletionService

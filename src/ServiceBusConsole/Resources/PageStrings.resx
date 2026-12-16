@@ -16,7 +16,7 @@
     <value>Failed to load. Press ^r to retry.</value>
   </data>
   <data name="List_IncomingHeader" xml:space="preserve">
-    <value>Incoming · 24 h</value>
+    <value>Incoming · {span}</value>
   </data>
   <data name="List_ColumnQueue" xml:space="preserve">
     <value>Queue</value>

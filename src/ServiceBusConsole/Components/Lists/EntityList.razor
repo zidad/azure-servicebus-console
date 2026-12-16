@@ -43,7 +43,7 @@
                     <SpectreTHead>
                         <SpectreTR>
                             @Headers(this)
-                            @if (_traffic is not null) { <SpectreTH Align="Justify.Left">@PageStrings.List_IncomingHeader</SpectreTH> }
+                            @if (_traffic is { } incoming) { <SpectreTH Align="Justify.Left">@PageStrings.FormatList_IncomingHeader(incoming.SpanText)</SpectreTH> }
                             <SpectreTH></SpectreTH>
                         </SpectreTR>
                     </SpectreTHead>

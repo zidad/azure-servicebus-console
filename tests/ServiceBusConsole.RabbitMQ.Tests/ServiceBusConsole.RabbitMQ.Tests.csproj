@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/ServiceBusConsole.RabbitMQ/ServiceBusConsole.RabbitMQ.csproj" />
     <PackageReference Include="RabbitMQ.Client" />
+    <PackageReference Include="EasyNetQ.Management.Client" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="ServiceBusConsole.Abstractions" />

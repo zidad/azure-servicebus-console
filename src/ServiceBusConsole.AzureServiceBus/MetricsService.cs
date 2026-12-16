@@ -9,6 +9,11 @@ namespace ServiceBusConsole.AzureServiceBus;
 
 internal sealed class MetricsService(BrokerInfo ns, ArmClient armClient, ILogger<MetricsService> logger) : IMetricsService
 {
+    // Azure Monitor keeps platform metrics for 93 days.
+    private static readonly MetricsRetention Retention = new(TimeSpan.FromDays(93), TimeSpan.FromDays(93));
+
+    public Task<MetricsRetention> GetRetentionAsync(CancellationToken ct = default) => Task.FromResult(Retention);
+
     public async IAsyncEnumerable<MessageMetrics> GetMetricsAsync(MetricsScope scope, MetricsWindow window, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var resource = new ResourceIdentifier(ns.Property(NamespaceProperties.ResourceId)
