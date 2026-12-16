@@ -1,4 +1,5 @@
 using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
 
 namespace ServiceBusConsole.RabbitMQ;
 
@@ -17,7 +18,15 @@ internal sealed class AmqpConnection(RabbitMqOptions options, string vhost) : IA
     public async Task<IChannel> OpenChannelAsync(bool confirms, CancellationToken ct)
     {
         var connection = await ConnectionAsync(ct);
-        return await connection.CreateChannelAsync(new CreateChannelOptions(confirms, confirms), ct);
+        try
+        {
+            return await connection.CreateChannelAsync(new CreateChannelOptions(confirms, confirms), ct);
+        }
+        // The broker opens the virtual host lazily: a user without access learns on the first channel.
+        catch (OperationInterruptedException e) when (RabbitMqErrors.IsNotAllowed(e))
+        {
+            throw RabbitMqErrors.Amqp(options, vhost, e);
+        }
     }
 
     private async Task<IConnection> ConnectionAsync(CancellationToken ct)
@@ -28,6 +37,10 @@ internal sealed class AmqpConnection(RabbitMqOptions options, string vhost) : IA
             if (_connection is { IsOpen: true } open) return open;
             if (_connection is { } closed) await closed.DisposeAsync();
             return _connection = await Factory().CreateConnectionAsync(ct);
+        }
+        catch (BrokerUnreachableException e)
+        {
+            throw RabbitMqErrors.Amqp(options, vhost, e);
         }
         finally
         {

@@ -34,7 +34,8 @@ internal sealed class LockedMessages : ILockedMessages
     public ChannelReader<MessageKey> LockLost => _lockLost.Reader;
 
     /// <summary>Starts taking up to <paramref name="count"/> messages and returns at once; <see cref="Held"/> completes when the queue runs dry or <paramref name="count"/> are held.</summary>
-    public static LockedMessages Start(AmqpConnection amqp, string queue, int count, ILogger logger, CancellationToken ct)
+    /// <param name="queue">The queue, or why it can't be received from: the error ends <see cref="Held"/>.</param>
+    public static LockedMessages Start(AmqpConnection amqp, Task<string> queue, int count, ILogger logger, CancellationToken ct)
     {
         var locked = new LockedMessages(amqp, logger);
         locked._receive = locked.ReceiveAsync(queue, count, ct);
@@ -48,13 +49,15 @@ internal sealed class LockedMessages : ILockedMessages
         return channel;
     }
 
-    private async Task ReceiveAsync(string queue, int count, CancellationToken ct)
+    private async Task ReceiveAsync(Task<string> queueName, int count, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
         var token = linked.Token;
         Exception? error = null;
+        var queue = "";
         try
         {
+            queue = await queueName;
             var channel = await _channel;
             for (var n = 0; n < count && await GetAsync(channel, queue, token) is { } result; n++)
             {

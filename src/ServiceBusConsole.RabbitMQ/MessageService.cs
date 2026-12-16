@@ -1,23 +1,42 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Channels;
+using EasyNetQ.Management.Client;
+using QueueType = EasyNetQ.Management.Client.Model.QueueType;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
 
 namespace ServiceBusConsole.RabbitMQ;
 
-/// <summary>Messages over AMQP: a channel per operation, publishes confirmed by the broker.</summary>
-internal sealed class MessageService(AmqpConnection amqp, ILogger<MessageService> logger) : IMessageService, IPeekService
+/// <summary>Messages over AMQP: a channel per operation, publishes confirmed by the broker. Queue types from the management API.</summary>
+internal sealed class MessageService(AmqpConnection amqp, IManagementClient management, RabbitMqOptions options, ILogger<MessageService> logger)
+    : IMessageService, IPeekService
 {
     private const int PageSize = 100;
 
+    // A stream doesn't say where it ends: a peek ends once no message arrived for this long.
+    private static readonly TimeSpan StreamIdle = TimeSpan.FromSeconds(1);
+
     public PeekKind Kind => PeekKind.Requeues;
 
-    /// <summary>Takes the messages without acknowledging them, then puts them all back in order: they come back redelivered.</summary>
+    /// <summary>
+    /// Takes the messages without acknowledging them, then puts them all back in order: they come back redelivered. A nack
+    /// leaves a quorum queue's delivery count alone; a channel closed while holding them would raise it.
+    /// A stream is read from its first offset instead, and keeps its messages.
+    /// </summary>
     public async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekAsync(MessageSource source, int count, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var queue = QueueOf(source);
         logger.LogInformation("Peeking {Count} from {Queue}", count, queue);
+        var pages = await TypeOfAsync(queue, ct) == QueueType.Stream ? PeekStreamAsync(queue, count, ct) : PeekQueueAsync(queue, count, ct);
+        await foreach (var page in pages)
+            yield return page;
+    }
+
+    private async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekQueueAsync(string queue, int count, [EnumeratorCancellation] CancellationToken ct)
+    {
         await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
         try
         {
@@ -31,10 +50,50 @@ internal sealed class MessageService(AmqpConnection amqp, ILogger<MessageService
         }
     }
 
+    private async IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekStreamAsync(string queue, int count, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
+        await channel.BasicQosAsync(0, (ushort)Math.Min(count, PageSize), global: false, ct);
+        var deliveries = Channel.CreateUnbounded<MessageInfo>();
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += async (_, delivery) =>
+        {
+            deliveries.Writer.TryWrite(RabbitMqMessageInfo.FromStream(delivery));
+            // On a stream an ack removes nothing: it lets the broker send the next one.
+            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
+        };
+        await channel.BasicConsumeAsync(queue, autoAck: false, consumerTag: "", noLocal: false, exclusive: false,
+            arguments: new Dictionary<string, object?> { ["x-stream-offset"] = "first" }, consumer, ct);
+
+        var page = new List<MessageInfo>();
+        for (var n = 0; n < count && await NextAsync(deliveries.Reader, ct) is { } message; n++)
+        {
+            page.Add(message);
+            if (page.Count < PageSize) continue;
+            yield return page;
+            page = [];
+        }
+        if (page.Count > 0) yield return page;
+    }
+
+    private static async Task<MessageInfo?> NextAsync(ChannelReader<MessageInfo> deliveries, CancellationToken ct)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(StreamIdle);
+        try
+        {
+            return await deliveries.ReadAsync(idle.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     public async IAsyncEnumerable<IReadOnlyList<MessageInfo>> ReceiveAndDeleteAsync(
         MessageSource source, int count, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var queue = QueueOf(source);
+        var queue = await ConsumableAsync(source, ct);
         logger.LogWarning("Receiving and deleting {Count} from {Queue}", count, queue);
         await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
         await foreach (var page in GetAsync(channel, queue, count, autoAck: true, MessageState.Received, ct))
@@ -43,9 +102,8 @@ internal sealed class MessageService(AmqpConnection amqp, ILogger<MessageService
 
     public ILockedMessages StartReceiving(MessageSource source, int count, CancellationToken ct = default)
     {
-        var queue = QueueOf(source);
-        logger.LogInformation("Receiving {Count} from {Queue} unacknowledged", count, queue);
-        return LockedMessages.Start(amqp, queue, count, logger, ct);
+        logger.LogInformation("Receiving {Count} from {Source} unacknowledged", count, source.DisplayName);
+        return LockedMessages.Start(amqp, ConsumableAsync(source, ct), count, logger, ct);
     }
 
     public async IAsyncEnumerable<int> SendCopiesAsync(
@@ -80,7 +138,7 @@ internal sealed class MessageService(AmqpConnection amqp, ILogger<MessageService
 
     public async IAsyncEnumerable<int> PurgeAsync(MessageSource source, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var queue = QueueOf(source);
+        var queue = await ConsumableAsync(source, ct);
         logger.LogWarning("Purging all messages from {Queue}", queue);
         await using var channel = await amqp.OpenChannelAsync(confirms: false, ct);
         var purged = await channel.QueuePurgeAsync(queue, ct);
@@ -127,6 +185,25 @@ internal sealed class MessageService(AmqpConnection amqp, ILogger<MessageService
     };
 
     private static string? Unset(string value) => value.Length == 0 ? null : value;
+
+    /// <summary>The queue, unless it is a stream: a stream keeps its messages, so it has nothing to receive or purge.</summary>
+    private async Task<string> ConsumableAsync(MessageSource source, CancellationToken ct)
+    {
+        var queue = QueueOf(source);
+        return await TypeOfAsync(queue, ct) == QueueType.Stream ? throw new InvalidOperationException(Strings.FormatMessageService_Stream(queue)) : queue;
+    }
+
+    private async Task<QueueType> TypeOfAsync(string queue, CancellationToken ct)
+    {
+        try
+        {
+            return (await RabbitMqErrors.Management(options, () => management.GetQueueAsync(amqp.Vhost, queue, cancellationToken: ct))).Type;
+        }
+        catch (Exception e) when (RabbitMqErrors.IsNotFound(e))
+        {
+            throw new InvalidOperationException(Strings.FormatMessageService_NoQueue(queue, amqp.Vhost), e);
+        }
+    }
 
     // This broker has no topics, so every source is a queue.
     private static string QueueOf(MessageSource source) =>

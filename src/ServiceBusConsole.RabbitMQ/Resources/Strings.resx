@@ -90,4 +90,22 @@
   <data name="RabbitMqTerms_NoDefaultServer" xml:space="preserve">
     <value>No --server, and no rabbitmq.management is configured</value>
   </data>
+  <data name="RabbitMqErrors_Refused" xml:space="preserve">
+    <value>RabbitMQ at {address} refused user {user}: check rabbitmq.user and rabbitmq.password</value>
+  </data>
+  <data name="RabbitMqErrors_NoVhostAccess" xml:space="preserve">
+    <value>User {user} has no access to virtual host {vhost}</value>
+  </data>
+  <data name="RabbitMqErrors_ManagementUnreachable" xml:space="preserve">
+    <value>Can't reach the RabbitMQ management API at {address}: check rabbitmq.management</value>
+  </data>
+  <data name="RabbitMqErrors_AmqpUnreachable" xml:space="preserve">
+    <value>Can't reach RabbitMQ at {address}: check rabbitmq.amqp</value>
+  </data>
+  <data name="MessageService_Stream" xml:space="preserve">
+    <value>{queue} is a stream: it keeps its messages, so they can be peeked but not received or purged</value>
+  </data>
+  <data name="RabbitMqMessageInfo_Offset" xml:space="preserve">
+    <value>Offset</value>
+  </data>
 </root>
