@@ -74,6 +74,26 @@ public sealed class QueueListPageTests
     }
 
     [Test]
+    public async Task TransportFields_AreColumnsOfTheirOwn_AndAStatusShowsItsHealth()
+    {
+        var app = new AppHarness();
+        app.Queues.Queues.AddRange(
+        [
+            new QueueInfo { Name = "orders", Properties = [new("type", "Type", "quorum"), new("state", "State", "running", Healthy: true)] },
+            new QueueInfo { Name = "audit", Properties = [new("type", "Type", "stream"), new("state", "State", "down", Healthy: false)] },
+        ]);
+        await using var terminal = await app.OpenQueuesAsync();
+
+        var frame = await terminal.WaitForTextAsync("Queues (2)", AppHarness.Timeout, Ct);
+
+        frame.ContainsText("Type").ShouldBeTrue(frame.ScreenText);
+        frame.ContainsText("State").ShouldBeTrue(frame.ScreenText);
+        frame.GetLine(RowOf(frame, "orders")).ShouldContain("quorum");
+        frame.GetLine(RowOf(frame, "orders")).ShouldContain($"{Icons.Health(true)} running");
+        frame.GetLine(RowOf(frame, "audit")).ShouldContain($"{Icons.Health(false)} down");
+    }
+
+    [Test]
     public async Task ShowsQueues_WithDeadLetteredFirst()
     {
         var app = new AppHarness();

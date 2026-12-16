@@ -23,12 +23,13 @@ internal sealed class ServerCatalog(RabbitMqOptions options, IManagementClient m
         if (connectionId != Server.Id) yield break;
         logger.LogInformation("Listing virtual hosts on {Server}", options.Management);
         foreach (var vhost in await RabbitMqErrors.Management(options, () => management.GetVhostsAsync(cancellationToken: ct)))
-            yield return Vhost(vhost.Name);
+            yield return Vhost(vhost);
     }
 
-    private BrokerInfo Vhost(string name) => new()
+    private BrokerInfo Vhost(EasyNetQ.Management.Client.Model.Vhost vhost) => new()
     {
-        Name = name,
-        Address = $"{options.Management.Authority}/{Uri.EscapeDataString(name)}",
+        Name = vhost.Name,
+        Address = $"{options.Management.Authority}/{Uri.EscapeDataString(vhost.Name)}",
+        Properties = RabbitMqProperties.Of(vhost),
     };
 }

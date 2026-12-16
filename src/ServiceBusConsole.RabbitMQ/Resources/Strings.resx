@@ -114,4 +114,19 @@
   <data name="MessageService_SeekNeedsStream" xml:space="preserve">
     <value>{queue} is not a stream: only a stream numbers its messages, so other queues are peeked from the front</value>
   </data>
+  <data name="RabbitMqProperties_Description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="RabbitMqProperties_DefaultQueueType" xml:space="preserve">
+    <value>Default type</value>
+  </data>
+  <data name="RabbitMqProperties_Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="RabbitMqProperties_Consumers" xml:space="preserve">
+    <value>Consumers</value>
+  </data>
+  <data name="RabbitMqProperties_State" xml:space="preserve">
+    <value>State</value>
+  </data>
 </root>
