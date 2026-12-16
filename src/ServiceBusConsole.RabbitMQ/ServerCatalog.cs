@@ -20,7 +20,7 @@ internal sealed class ServerCatalog(RabbitMqOptions options, IManagementClient m
     {
         if (connectionId != Server.Id) yield break;
         logger.LogInformation("Listing virtual hosts on {Server}", options.Management);
-        foreach (var vhost in await management.GetVhostsAsync(ct))
+        foreach (var vhost in await RabbitMqErrors.Management(options, () => management.GetVhostsAsync(ct)))
             yield return Vhost(vhost.Name);
     }
 

@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
+using EasyNetQ.Management.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ServiceBusConsole.RabbitMQ;
@@ -75,8 +76,17 @@ public sealed class Brokers : IAsyncInitializer, IAsyncDisposable
 
     public IConnectionCatalog RabbitMqServer => _rabbitMq?.GetRequiredService<IConnectionCatalog>() ?? throw NotStarted();
 
-    public IBroker OpenRabbitMq(string vhost = "/") =>
-        Opener(_rabbitMq).Open(new BrokerInfo { Name = vhost, Address = $"{RabbitMq.Management.Authority}/{Uri.EscapeDataString(vhost)}" });
+    /// <summary>The management API as the AppHost's administrator, to set up virtual hosts, users and permissions.</summary>
+    public IManagementClient Management => _rabbitMq?.GetRequiredService<IManagementClient>() ?? throw NotStarted();
+
+    public IBroker OpenRabbitMq(string vhost = "/") => OpenRabbitMq(_rabbitMq ?? throw NotStarted(), vhost);
+
+    /// <summary>The transport's services with other options than the AppHost's, such as a wrong password.</summary>
+    public static ServiceProvider RabbitMqWith(RabbitMqOptions options) =>
+        new ServiceCollection().AddLogging().AddSingleton(options).AddRabbitMq().BuildServiceProvider();
+
+    public static IBroker OpenRabbitMq(ServiceProvider services, string vhost) =>
+        Opener(services).Open(new BrokerInfo { Name = vhost, Address = $"{services.GetRequiredService<RabbitMqOptions>().Management.Authority}/{Uri.EscapeDataString(vhost)}" });
 
     private static IBrokerOpener Opener(ServiceProvider? services) => services?.GetRequiredService<IBrokerOpener>() ?? throw NotStarted();
 

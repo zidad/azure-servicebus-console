@@ -51,6 +51,32 @@ public sealed class NamespaceFeatureTests
     }
 
     [Test]
+    public async Task WhenAPeekRequeues_TheBrowserWaitsForP_AndSaysWhy()
+    {
+        var app = new AppHarness();
+        app.OpenNamespace = info => new FakeQueuesOnlyNamespace(info, app.Services);
+        app.Messages.Kind = PeekKind.Requeues;
+        app.Queues.Queues.Add(new QueueInfo { Name = "orders", ActiveMessageCount = 1 });
+        app.Messages.Messages.Add(new MessageInfo { Key = MessageKey.From(1), State = MessageState.Peeked, Subject = "order-created" });
+        await using var terminal = await app.OpenQueuesAsync();
+        await terminal.WaitForTextAsync("Queues (1)", AppHarness.Timeout, Ct);
+        var queueTable = terminal.FocusKey;
+
+        await terminal.SendKeyAsync(ConsoleKey.Enter, '\r', cancellationToken: Ct);
+        // Nothing listed, so no table takes focus: wait for the browser to hold it.
+        await AppHarness.WaitForSettledAsync(terminal, f => f.ContainsText("Not peeked") && terminal.FocusKey != queueTable);
+        app.Messages.Peeked.ShouldBeEmpty();
+
+        await terminal.SendKeyAsync(ConsoleKey.P, 'p', cancellationToken: Ct);
+        await terminal.WaitForTextAsync("Peek messages", AppHarness.Timeout, Ct);
+        await AppHarness.WaitForFocusAsync(terminal, focusOrder: "100");
+        await terminal.SendKeyAsync(ConsoleKey.Enter, '\r', cancellationToken: Ct);
+
+        await terminal.WaitForTextAsync("order-created", AppHarness.Timeout, Ct);
+        app.Messages.Peeked.ShouldBe([new MessageSource.Queue("orders")]);
+    }
+
+    [Test]
     public async Task WithDeletion_DeleteButtonAndF9()
     {
         var app = new AppHarness();

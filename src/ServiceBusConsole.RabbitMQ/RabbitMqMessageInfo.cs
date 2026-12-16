@@ -3,42 +3,52 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 
 namespace ServiceBusConsole.RabbitMQ;
 
 /// <summary>
 /// A <see cref="MessageInfo"/> that keeps the AMQP properties it arrived with, so copies carry everything it had.
-/// Its key is the delivery tag: unique among the messages of one peek or receive.
+/// Its key is the delivery tag, unique among the messages of one peek or receive; a stream's messages are keyed by their offset.
 /// </summary>
 internal sealed record RabbitMqMessageInfo : MessageInfo
 {
     // Set by the broker: the quorum queue delivery count, and the dead-letter history shown as the reason.
     private const string DeliveryCountHeader = "x-delivery-count";
     private const string DeathHeader = "x-death";
+    private const string StreamOffsetHeader = "x-stream-offset";
 
-    // Set again on every copy: by the broker (quorum queues since 4.0), and by RabbitMQ.Client 7 for confirm tracking.
-    private static readonly HashSet<string> Restamped = [DeliveryCountHeader, "x-acquired-count", "x-dotnet-pub-seq-no"];
+    // Set again on every copy or delivery: by the broker (quorum queues since 4.0, stream offsets), and by RabbitMQ.Client 7 for confirm tracking.
+    private static readonly HashSet<string> Restamped = [DeliveryCountHeader, "x-acquired-count", "x-dotnet-pub-seq-no", StreamOffsetHeader];
 
     public required IReadOnlyBasicProperties Amqp { get; init; }
 
     public required ulong DeliveryTag { get; init; }
 
-    public static RabbitMqMessageInfo From(BasicGetResult result, MessageState state)
+    public static RabbitMqMessageInfo From(BasicGetResult result, MessageState state) =>
+        From(result.DeliveryTag, result.Redelivered, result.Exchange, result.RoutingKey, result.BasicProperties, result.Body, state);
+
+    /// <summary>A message from a stream: its offset is its key. Copies the body, which the client reuses after the handler.</summary>
+    public static RabbitMqMessageInfo FromStream(BasicDeliverEventArgs delivery) =>
+        From(delivery.DeliveryTag, delivery.Redelivered, delivery.Exchange, delivery.RoutingKey, delivery.BasicProperties, delivery.Body, MessageState.Peeked);
+
+    private static RabbitMqMessageInfo From(
+        ulong deliveryTag, bool redelivered, string exchange, string routingKey, IReadOnlyBasicProperties props, ReadOnlyMemory<byte> body, MessageState state)
     {
-        var props = result.BasicProperties;
         var headers = props.Headers ?? new Dictionary<string, object?>();
         var death = Deaths(headers).FirstOrDefault();
+        var offset = headers.TryGetValue(StreamOffsetHeader, out var o) && o is long or int ? Convert.ToInt64(o, CultureInfo.InvariantCulture) : (long?)null;
         return new()
         {
             Amqp = props,
-            DeliveryTag = result.DeliveryTag,
-            Key = new(result.DeliveryTag.ToString(CultureInfo.InvariantCulture)),
+            DeliveryTag = deliveryTag,
+            Key = offset is { } position ? MessageKey.From(position) : new(deliveryTag.ToString(CultureInfo.InvariantCulture)),
             State = state,
             MessageId = props.MessageId ?? "",
             EnqueuedTime = props.IsTimestampPresent() ? DateTimeOffset.FromUnixTimeSeconds(props.Timestamp.UnixTime) : default,
             ContentType = props.ContentType ?? "",
             Subject = props.Type ?? "",
-            Body = result.Body.ToArray(),
+            Body = body.ToArray(),
             DeliveryCount = headers.TryGetValue(DeliveryCountHeader, out var count) && count is long or int ? Convert.ToInt32(count, CultureInfo.InvariantCulture) : 0,
             DeadLetterReason = death is null ? null : Field(death, "reason"),
             DeadLetterErrorDescription = death is null ? null
@@ -46,7 +56,7 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
             Properties = [.. headers
                 .Where(h => h.Key != DeathHeader && !Restamped.Contains(h.Key))
                 .Select(h => KeyValuePair.Create(h.Key, Text(h.Value)))],
-            TransportProperties = [.. TransportFields(result)],
+            TransportProperties = [.. TransportFields(exchange, routingKey, redelivered, offset, props)],
         };
     }
 
@@ -62,12 +72,13 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
         return copy;
     }
 
-    private static IEnumerable<TransportProperty> TransportFields(BasicGetResult result)
+    private static IEnumerable<TransportProperty> TransportFields(string exchange, string routingKey, bool redelivered, long? offset, IReadOnlyBasicProperties props)
     {
-        var props = result.BasicProperties;
-        yield return new("exchange", Strings.RabbitMqMessageInfo_Exchange, JsonValue.Create(result.Exchange));
-        yield return new("routingKey", Strings.RabbitMqMessageInfo_RoutingKey, JsonValue.Create(result.RoutingKey));
-        yield return new("redelivered", Strings.RabbitMqMessageInfo_Redelivered, JsonValue.Create(result.Redelivered));
+        yield return new("exchange", Strings.RabbitMqMessageInfo_Exchange, JsonValue.Create(exchange));
+        yield return new("routingKey", Strings.RabbitMqMessageInfo_RoutingKey, JsonValue.Create(routingKey));
+        yield return new("redelivered", Strings.RabbitMqMessageInfo_Redelivered, JsonValue.Create(redelivered));
+        if (offset is { } position)
+            yield return new("offset", Strings.RabbitMqMessageInfo_Offset, JsonValue.Create(position));
         if (props.CorrelationId is { } correlationId)
             yield return new("correlationId", Strings.RabbitMqMessageInfo_CorrelationId, JsonValue.Create(correlationId));
         if (props.ReplyTo is { } replyTo)

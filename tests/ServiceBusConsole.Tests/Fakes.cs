@@ -206,7 +206,7 @@ public sealed class FakeMessageService : IMessageService, IPeekService, ISeekSer
     /// <summary>When set, peeking throws it.</summary>
     public Exception? PeekError { get; set; }
 
-    public PeekKind Kind => PeekKind.NonDestructive;
+    public PeekKind Kind { get; set; } = PeekKind.NonDestructive;
 
     public IAsyncEnumerable<IReadOnlyList<MessageInfo>> PeekAsync(MessageSource source, int count, CancellationToken ct = default) =>
         PeekFromAsync(source, null, count, ct);

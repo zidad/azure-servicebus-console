@@ -1,3 +1,6 @@
+using EasyNetQ.Management.Client;
+using EasyNetQ.Management.Client.Model;
+using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
 namespace ServiceBusConsole.IntegrationTests;
@@ -26,18 +29,50 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
-    public async Task Peek_ReturnsTheSentMessages_WithTheirProperties_AndPutsThemBack()
+    public async Task AVirtualHostWithAnEscapedName_IsListedAndOpened()
     {
-        await DeclareAsync("it-peek");
+        const string vhost = "it shop/1";
+        await CreateVhostAsync(vhost);
+        await DeclareAsync("orders", vhost: vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+
+        await SendAsync(broker, "orders", "in the shop");
+
+        var server = await brokers.RabbitMqServer.GetConnectionsAsync(Ct).SingleAsync(Ct);
+        var listed = await brokers.RabbitMqServer.GetBrokersAsync(server.Id ?? "", Ct).SingleAsync(v => v.Name == vhost, Ct);
+        listed.Address.ShouldEndWith("/it%20shop%2F1");
+        (await broker.Queues.GetQueuesAsync(Ct).Select(q => q.Name).ToListAsync(Ct)).ShouldBe(["orders"]);
+        (await PeekAsync(broker, "orders")).ShouldHaveSingleItem().BodyText.ShouldBe("in the shop");
+    }
+
+    [Test]
+    public async Task Listing_PagesPastAHundredQueues()
+    {
+        const string vhost = "it-many";
+        await CreateVhostAsync(vhost);
+        foreach (var n in Enumerable.Range(1, 120))
+            await DeclareAsync($"q-{n:000}", "classic", vhost: vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+
+        await Eventually(async () => await broker.Queues.GetQueuesAsync(Ct).CountAsync(Ct) == 120);
+    }
+
+    [Test]
+    [Arguments("quorum")]
+    [Arguments("classic")]
+    public async Task Peek_ReturnsTheSentMessages_WithTheirProperties_AndPutsThemBack(string type)
+    {
+        var queue = $"it-peek-{type}";
+        await DeclareAsync(queue, type);
         await using var broker = brokers.OpenRabbitMq();
-        await broker.Messages.SendAsync("it-peek", [new OutgoingMessage
+        await broker.Messages.SendAsync(queue, [new OutgoingMessage
         {
             Body = "{\"id\":1}"u8.ToArray(), MessageId = "order-1", ContentType = "application/json", Subject = "order-created",
             CorrelationId = "c-1", Properties = [new("source", "it")],
         }], Ct).LastAsync(Ct);
 
-        var first = await PeekAsync(broker, "it-peek");
-        var again = await PeekAsync(broker, "it-peek");
+        var first = await PeekAsync(broker, queue);
+        var again = await PeekAsync(broker, queue);
 
         var message = first.ShouldHaveSingleItem();
         message.MessageId.ShouldBe("order-1");
@@ -52,13 +87,88 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
-    public async Task Received_Messages_AreHeld_CompleteRemovesOne_AbandonReturnsTheOther()
+    public async Task Peek_OfAnEmptyQueue_IsEmpty()
     {
-        await DeclareAsync("it-settle");
+        await DeclareAsync("it-peek-empty");
         await using var broker = brokers.OpenRabbitMq();
-        await SendAsync(broker, "it-settle", "complete me", "abandon me");
 
-        await using (var locked = broker.Messages.StartReceiving(Queue("it-settle"), 2, Ct))
+        (await PeekAsync(broker, "it-peek-empty")).ShouldBeEmpty();
+        (await PeekAsync(broker, "it-peek-empty")).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task RepeatedPeeks_LeaveTheDeliveryCount_SoTheDeliveryLimitNeverDeadLettersThem()
+    {
+        await DeclareAsync("it-limit-dead");
+        await DeclareAsync("it-limit", arguments: new()
+        {
+            ["x-delivery-limit"] = 1, ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = "it-limit-dead",
+        });
+        await using var broker = brokers.OpenRabbitMq();
+        await SendAsync(broker, "it-limit", "peeked often");
+
+        for (var i = 0; i < 5; i++)
+            (await PeekAsync(broker, "it-limit")).ShouldHaveSingleItem().DeliveryCount.ShouldBe(0);
+
+        (await ReceiveAllAsync(broker, "it-limit")).ShouldHaveSingleItem().BodyText.ShouldBe("peeked often");
+        (await ReceiveAllAsync(broker, "it-limit-dead")).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task AStream_IsPeekedFromItsFirstOffset_AndKeepsItsMessages()
+    {
+        await DeclareAsync("it-stream", "stream");
+        await using var broker = brokers.OpenRabbitMq();
+        await SendAsync(broker, "it-stream", "a", "b", "c");
+
+        var two = await PeekAsync(broker, "it-stream", count: 2);
+        var all = await PeekAsync(broker, "it-stream");
+
+        two.Select(m => m.BodyText).ShouldBe(["a", "b"]);
+        two.Select(m => m.Key.Value).ShouldBe(["0", "1"]);
+        two[1].TransportProperties.Single(p => p.Id == "offset").Text.ShouldBe("1");
+        two[1].Properties.ShouldBeEmpty();
+        all.Select(m => m.BodyText).ShouldBe(["a", "b", "c"]);
+    }
+
+    [Test]
+    public async Task AStream_CannotBeReceivedOrPurged_AndStaysReadable()
+    {
+        await DeclareAsync("it-stream-keep", "stream");
+        await using var broker = brokers.OpenRabbitMq();
+        await SendAsync(broker, "it-stream-keep", "kept");
+        const string message = "it-stream-keep is a stream: it keeps its messages, so they can be peeked but not received or purged";
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => ReceiveAllAsync(broker, "it-stream-keep"))).Message.ShouldBe(message);
+        (await Should.ThrowAsync<InvalidOperationException>(async () => await broker.Messages.PurgeAsync(Queue("it-stream-keep"), Ct).LastAsync(Ct)))
+            .Message.ShouldBe(message);
+        await using (var locked = broker.Messages.StartReceiving(Queue("it-stream-keep"), 1, Ct))
+            (await Should.ThrowAsync<InvalidOperationException>(async () => await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct))).Message.ShouldBe(message);
+
+        (await PeekAsync(broker, "it-stream-keep")).ShouldHaveSingleItem().BodyText.ShouldBe("kept");
+    }
+
+    [Test]
+    public async Task Receiving_FromAMissingQueue_SaysSo()
+    {
+        await using var broker = brokers.OpenRabbitMq();
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => ReceiveAllAsync(broker, "it-nowhere"));
+
+        failure.Message.ShouldBe("No queue it-nowhere in virtual host /");
+    }
+
+    [Test]
+    [Arguments("quorum")]
+    [Arguments("classic")]
+    public async Task Received_Messages_AreHeld_CompleteRemovesOne_AbandonReturnsTheOther(string type)
+    {
+        var queue = $"it-settle-{type}";
+        await DeclareAsync(queue, type);
+        await using var broker = brokers.OpenRabbitMq();
+        await SendAsync(broker, queue, "complete me", "abandon me");
+
+        await using (var locked = broker.Messages.StartReceiving(Queue(queue), 2, Ct))
         {
             var held = await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct);
             held.Select(m => m.BodyText).ShouldBe(["complete me", "abandon me"]);
@@ -71,27 +181,53 @@ public sealed class RabbitMqTests(Brokers brokers)
             await Should.ThrowAsync<MessageLockLostException>(() => locked.CompleteAsync(held[0], Ct));
         }
 
-        (await ReceiveAllAsync(broker, "it-settle")).Select(m => m.BodyText).ShouldBe(["abandon me"]);
+        (await ReceiveAllAsync(broker, queue)).Select(m => m.BodyText).ShouldBe(["abandon me"]);
     }
 
     [Test]
-    public async Task Disposing_GivesBackWhatIsStillHeld_InOrder()
+    [Arguments("quorum")]
+    [Arguments("classic")]
+    public async Task Disposing_GivesBackWhatIsStillHeld_InOrder(string type)
     {
-        await DeclareAsync("it-give-back");
+        var queue = $"it-give-back-{type}";
+        await DeclareAsync(queue, type);
         await using var broker = brokers.OpenRabbitMq();
-        await SendAsync(broker, "it-give-back", "one", "two", "three");
+        await SendAsync(broker, queue, "one", "two", "three");
 
-        await using (var locked = broker.Messages.StartReceiving(Queue("it-give-back"), 10, Ct))
+        await using (var locked = broker.Messages.StartReceiving(Queue(queue), 10, Ct))
             (await locked.Held.ReadAllAsync(Ct).CountAsync(Ct)).ShouldBe(3);
 
-        (await ReceiveAllAsync(broker, "it-give-back")).Select(m => m.BodyText).ShouldBe(["one", "two", "three"]);
+        (await ReceiveAllAsync(broker, queue)).Select(m => m.BodyText).ShouldBe(["one", "two", "three"]);
+    }
+
+    [Test]
+    public async Task AClosedConnection_LosesEveryHeldLock_AndTheNextOperationReconnects()
+    {
+        const string vhost = "it-locks";
+        await CreateVhostAsync(vhost);
+        await DeclareAsync("orders", vhost: vhost);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        await SendAsync(broker, "orders", "one", "two");
+
+        await using (var locked = broker.Messages.StartReceiving(Queue("orders"), 2, Ct))
+        {
+            var held = await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct);
+
+            await CloseConnectionsAsync(vhost);
+
+            (await locked.LockLost.ReadAllAsync(Ct).Take(2).ToListAsync(Ct)).ShouldBe(held.Select(m => m.Key), ignoreOrder: true);
+            held.ShouldAllBe(m => !locked.IsHeld(m.Key));
+            await Should.ThrowAsync<MessageLockLostException>(() => locked.CompleteAsync(held[0], Ct));
+        }
+
+        (await ReceiveAllAsync(broker, "orders")).Select(m => m.BodyText).ShouldBe(["one", "two"]);
     }
 
     [Test]
     public async Task Rejecting_SendsItToTheDeadLetterQueue_WithTheReason()
     {
         await DeclareAsync("it-dead");
-        await DeclareAsync("it-dead-letters", new() { ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = "it-dead" });
+        await DeclareAsync("it-dead-letters", arguments: new() { ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = "it-dead" });
         await using var broker = brokers.OpenRabbitMq();
         await SendAsync(broker, "it-dead-letters", "poison");
 
@@ -146,25 +282,82 @@ public sealed class RabbitMqTests(Brokers brokers)
         failure.Message.ShouldBe("No queue it-missing in virtual host /");
     }
 
+    [Test]
+    public async Task AWrongPassword_IsRefused_ByBothApis()
+    {
+        await using var services = Brokers.RabbitMqWith(brokers.RabbitMq with { Password = "wrong" });
+        await using var broker = Brokers.OpenRabbitMq(services, "/");
+        var server = brokers.RabbitMq.Management.AbsoluteUri;
+
+        var listing = await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await services.GetRequiredService<IConnectionCatalog>().GetBrokersAsync(server, Ct).ToListAsync(Ct));
+        var sending = await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(broker, "it-list", "refused"));
+
+        listing.Message.ShouldBe($"RabbitMQ at {brokers.RabbitMq.Management.Authority} refused user {brokers.RabbitMq.User}: check rabbitmq.user and rabbitmq.password");
+        sending.Message.ShouldBe($"RabbitMQ at {brokers.RabbitMq.Amqp.Authority} refused user {brokers.RabbitMq.User}: check rabbitmq.user and rabbitmq.password");
+    }
+
+    [Test]
+    public async Task AUserWithoutPermissions_HasNoAccessToTheVirtualHost()
+    {
+        await brokers.Management.CreateUserAsync("it-nobody", UserInfo.ByPassword("it-nobody"), Ct);
+        await using var services = Brokers.RabbitMqWith(brokers.RabbitMq with { User = "it-nobody", Password = "it-nobody" });
+        await using var broker = Brokers.OpenRabbitMq(services, "/");
+
+        var sending = await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(broker, "it-list", "refused"));
+
+        sending.Message.ShouldBe("User it-nobody has no access to virtual host /");
+    }
+
+    [Test]
+    public async Task AnUnreachableServer_SaysWhichAddress()
+    {
+        var closed = new Uri("http://localhost:1");
+        await using var services = Brokers.RabbitMqWith(brokers.RabbitMq with { Management = closed, Amqp = new("amqp://localhost:1") });
+        await using var broker = Brokers.OpenRabbitMq(services, "/");
+
+        var listing = await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await services.GetRequiredService<IConnectionCatalog>().GetBrokersAsync(closed.AbsoluteUri, Ct).ToListAsync(Ct));
+        var sending = await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(broker, "it-list", "lost"));
+
+        listing.Message.ShouldBe("Can't reach the RabbitMQ management API at localhost:1: check rabbitmq.management");
+        sending.Message.ShouldBe("Can't reach RabbitMQ at localhost:1: check rabbitmq.amqp");
+    }
+
     private static MessageSource.Queue Queue(string name) => new(name);
 
     private static Task SendAsync(IBroker broker, string queue, params string[] bodies) =>
         broker.Messages.SendAsync(queue, [.. bodies.Select(b => new OutgoingMessage { Body = System.Text.Encoding.UTF8.GetBytes(b) })], Ct).LastAsync(Ct).AsTask();
 
-    private static async Task<IReadOnlyList<MessageInfo>> PeekAsync(IBroker broker, string queue) =>
-        [.. (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.PeekAsync(Queue(queue), 100, Ct).ToListAsync(Ct)).SelectMany(p => p)];
+    private static async Task<IReadOnlyList<MessageInfo>> PeekAsync(IBroker broker, string queue, int count = 100) =>
+        [.. (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.PeekAsync(Queue(queue), count, Ct).ToListAsync(Ct)).SelectMany(p => p)];
 
     private static async Task<IReadOnlyList<MessageInfo>> ReceiveAllAsync(IBroker broker, string queue) =>
         [.. (await broker.Messages.ReceiveAndDeleteAsync(Queue(queue), 100, Ct).ToListAsync(Ct)).SelectMany(p => p)];
 
-    private async Task DeclareAsync(string queue, Dictionary<string, object?>? arguments = null)
+    private async Task CreateVhostAsync(string vhost)
+    {
+        await brokers.Management.CreateVhostAsync(vhost, Ct);
+        await brokers.Management.CreatePermissionAsync(vhost, brokers.RabbitMq.User, new PermissionInfo(), Ct);
+    }
+
+    // Connections show in the management API a moment after they open.
+    private async Task CloseConnectionsAsync(string vhost)
+    {
+        IReadOnlyList<Connection> connections = [];
+        await Eventually(async () => (connections = await brokers.Management.GetConnectionsAsync(vhost, Ct)).Count > 0);
+        foreach (var connection in connections)
+            await brokers.Management.CloseConnectionAsync(connection.Name, Ct);
+    }
+
+    private async Task DeclareAsync(string queue, string type = "quorum", Dictionary<string, object?>? arguments = null, string vhost = "/")
     {
         var options = brokers.RabbitMq;
-        await using var connection = await new ConnectionFactory { Uri = options.Amqp, UserName = options.User, Password = options.Password }
+        await using var connection = await new ConnectionFactory { Uri = options.Amqp, VirtualHost = vhost, UserName = options.User, Password = options.Password }
             .CreateConnectionAsync(Ct);
         await using var channel = await connection.CreateChannelAsync(cancellationToken: Ct);
         await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false,
-            arguments: new Dictionary<string, object?>(arguments ?? []) { ["x-queue-type"] = "quorum" }, cancellationToken: Ct);
+            arguments: new Dictionary<string, object?>(arguments ?? []) { ["x-queue-type"] = type }, cancellationToken: Ct);
     }
 
     private static async Task Eventually(Func<Task<bool>> condition)
