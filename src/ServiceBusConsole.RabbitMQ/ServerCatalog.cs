@@ -9,7 +9,9 @@ internal sealed class ServerCatalog(RabbitMqOptions options, IManagementClient m
 {
     private ConnectionInfo Server { get; } = new(options.Management.Authority, options.Management.AbsoluteUri);
 
-    public IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default) => new[] { Server }.ToAsyncEnumerable();
+    public IReadOnlyList<ConnectionInfo> KnownConnections => [Server];
+
+    public IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default) => KnownConnections.ToAsyncEnumerable();
 
     public Task<string?> GetCurrentConnectionIdAsync(CancellationToken ct = default) => Task.FromResult(Server.Id);
 

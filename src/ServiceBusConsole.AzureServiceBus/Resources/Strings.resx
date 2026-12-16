@@ -93,4 +93,7 @@
   <data name="ServiceBusTerms_NoDefaultSubscription" xml:space="preserve">
     <value>No --subscription, and the Azure CLI has no current subscription: run az login</value>
   </data>
+  <data name="ServiceBusTerms_CurrentSubscriptionMark" xml:space="preserve">
+    <value>az default</value>
+  </data>
 </root>

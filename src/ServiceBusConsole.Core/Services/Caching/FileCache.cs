@@ -5,11 +5,10 @@ using Microsoft.Extensions.Logging;
 
 namespace ServiceBusConsole.Core.Services.Caching;
 
-/// <param name="directory">Cache root; defaults to the user's local application data folder.</param>
-public sealed class FileCache(ILogger<FileCache> logger, string? directory = null)
+/// <param name="directory">Cache root: the app's own folder.</param>
+public sealed class FileCache(ILogger<FileCache> logger, string directory)
 {
-    public string CacheDirectory { get; } = directory
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sb-console");
+    public string CacheDirectory { get; } = directory;
 
     public async Task<IReadOnlyList<T>?> LoadAsync<T>(string key)
     {

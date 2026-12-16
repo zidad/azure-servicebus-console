@@ -2,6 +2,9 @@ namespace ServiceBusConsole.Abstractions;
 
 public interface IConnectionCatalog
 {
+    /// <summary>Connections known without a request, listed first: Service Bus's local emulator, RabbitMQ's configured server.</summary>
+    IReadOnlyList<ConnectionInfo> KnownConnections { get; }
+
     IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default);
 
     /// <summary>The Azure CLI's current subscription (<c>az account set</c>); null when unknown.</summary>

@@ -34,7 +34,7 @@ public static class TerminalApp
                 .AddSingleton(transport.Terms)
                 .AddSingleton<IBrokerDecorator, CachingBrokerDecorator>()
                 .AddSingleton<CurrentBroker>()
-                .AddSingleton<FileCache>()
+                .AddSingleton(sp => new FileCache(sp.GetRequiredService<ILogger<FileCache>>(), app.CacheDirectory))
                 .AddSingleton<NavigationState>()
                 .AddSingleton<ConnectionList>()
                 .AddSingleton<RecentBrokers>()

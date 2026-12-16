@@ -29,6 +29,12 @@ public sealed record AppIdentity(string Name, string Description)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "state")
                 : Path.Combine(Home, ".local", "state", Name);
 
+    /// <summary>The <c>LocalApplicationData</c> folder for cached listings, named by <see cref="CacheFolder"/>.</summary>
+    public string CacheDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CacheFolder);
+
+    /// <summary>The cache's folder name: the app's name unless it kept an earlier one (azsb: <c>sb-console</c>).</summary>
+    public string CacheFolder { get; init; } = Name;
+
     private static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     private static string? Variable(string name) =>

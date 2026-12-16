@@ -3,20 +3,21 @@ namespace ServiceBusConsole.Core.Services;
 public static class ConnectionCatalogExtensions
 {
     /// <summary>
-    /// The emulator, then the signed-in account's subscriptions by name. Yields the whole list each time
-    /// it grows (cached entries first, then live ones).
+    /// The known connections (the emulator), then the listed ones by name (the signed-in account's subscriptions).
+    /// Yields the whole list each time it grows (cached entries first, then live ones).
     /// </summary>
     public static async IAsyncEnumerable<IReadOnlyList<ConnectionInfo>> ListConnectionsAsync(
         this IConnectionCatalog service,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
+        var known = service.KnownConnections;
         var byId = new Dictionary<string, ConnectionInfo>();
-        yield return [ConnectionInfo.Emulator];
+        yield return known;
         await foreach (var sub in service.GetConnectionsAsync(ct))
         {
-            if (sub.Id is null) continue;
+            if (sub.Id is null || known.Any(k => k.Id == sub.Id)) continue;
             byId[sub.Id] = sub;
-            yield return [ConnectionInfo.Emulator, .. byId.Values.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
+            yield return [.. known, .. byId.Values.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
         }
     }
 

@@ -15,7 +15,7 @@ public sealed class ConnectionList(IConnectionCatalog service, ILogger<Connectio
     private readonly Dictionary<string, Task> _checks = [];
     private Task? _load;
 
-    public IReadOnlyList<ConnectionInfo> Connections { get; private set; } = [ConnectionInfo.Emulator];
+    public IReadOnlyList<ConnectionInfo> Connections { get; private set; } = service.KnownConnections;
 
     private volatile bool _loading = true;
 

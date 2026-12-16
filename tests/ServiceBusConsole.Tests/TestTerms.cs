@@ -11,7 +11,10 @@ public static class TestTerms
             "Namespace of that subscription to open, by name or host name; needs --subscription",
             "Namespace, by name, host name or a pattern with * that matches one. Default: the subscription's only namespace"),
         "Sign in with az login",
-        "No --subscription, and the Azure CLI has no current subscription: run az login");
+        "No --subscription, and the Azure CLI has no current subscription: run az login")
+    {
+        CurrentConnectionMark = "az default",
+    };
 
     /// <summary>A transport with these words and no broker, for command-line tests.</summary>
     public static BrokerTransport Transport { get; } = new(ServiceBus, [], (_, _) => { });

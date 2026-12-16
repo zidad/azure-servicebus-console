@@ -13,5 +13,8 @@ public static class ServiceBusTerms
             Strings.ServiceBusTerms_NamespacesInText, "🌐", "namespace", 'n',
             Strings.ServiceBusTerms_NamespaceOption, Strings.ServiceBusTerms_NamespaceScriptOption),
         Strings.ServiceBusTerms_SignInHint,
-        Strings.ServiceBusTerms_NoDefaultSubscription);
+        Strings.ServiceBusTerms_NoDefaultSubscription)
+    {
+        CurrentConnectionMark = Strings.ServiceBusTerms_CurrentSubscriptionMark,
+    };
 }
