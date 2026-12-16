@@ -16,9 +16,9 @@ public static class RetryText
     /// <summary>
     /// From / To / How / Note, in short lines so the confirm dialog stays narrow; How starts with the progress steps.
     /// <paramref name="transactional"/>: the namespace moves held messages in transactions (received-and-deleted ones
-    /// have no originals left to complete).
+    /// have no originals left to complete). <paramref name="passingRaisesDeliveryCount"/>: see <see cref="IDeadLetterService.PassingRaisesDeliveryCount"/>.
     /// </summary>
-    public static IReadOnlyList<DialogField> Fields(BrowseMode mode, MessageSource source, bool transactional)
+    public static IReadOnlyList<DialogField> Fields(BrowseMode mode, MessageSource source, bool transactional, bool passingRaisesDeliveryCount)
     {
         var requeue = MessagingStrings.FormatRetryText_RequeueTo(source.SendTarget);
         string[] retry = transactional ? [MessagingStrings.FormatRetryText_MoveTo(source.SendTarget)] : [requeue, MessagingStrings.RetryText_MarkComplete];
@@ -35,7 +35,7 @@ public static class RetryText
         ];
         return Grid(source, string.Join('\n', how.OfType<string>()),
         [
-            mode == BrowseMode.Peek ? MessagingStrings.RetryText_PeekNote : null,
+            mode != BrowseMode.Peek ? null : passingRaisesDeliveryCount ? MessagingStrings.RetryText_PeekNote : MessagingStrings.RetryText_PeekNoteRequeued,
             mode == BrowseMode.Received ? MessagingStrings.RetryText_ReceivedNote : null,
             TopicNote(source),
         ]);

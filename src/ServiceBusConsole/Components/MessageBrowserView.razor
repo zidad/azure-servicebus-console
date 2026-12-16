@@ -171,7 +171,7 @@
 
 <AsyncCommand @ref="_retry" TItem="IReadOnlyList<MessageInfo>"
               ConfirmMessage="@(l => RetryText.Question(Source, Count(l)))"
-              ConfirmFields="@(_ => RetryText.Fields(Mode, Source, Browser.Broker is IHasTransactions))"
+              ConfirmFields="@(_ => RetryText.Fields(Mode, Source, Browser.Broker is IHasTransactions, Browser.Broker is IHasDeadLetters { DeadLetters.PassingRaisesDeliveryCount: true }))"
               Execute="@(l => Browser.RetryAsync(l))" />
 
 <AsyncCommand @ref="_resend" TItem="IReadOnlyList<MessageInfo>"

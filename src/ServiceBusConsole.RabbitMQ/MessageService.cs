@@ -122,6 +122,9 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     /// Receives from the front, holding the messages at the positions <paramref name="keys"/> name (a peek's delivery tags,
     /// which count from 1 on each channel) and giving back the ones it passes once it has them all.
     /// </summary>
+    // A requeueing nack leaves x-delivery-count alone; only a closed channel raises it.
+    public bool PassingRaisesDeliveryCount => false;
+
     public ILockedMessages StartLocking(MessageSource deadLetters, IReadOnlyCollection<MessageKey> keys, CancellationToken ct = default)
     {
         logger.LogInformation("Locking {Count} dead letters of {Source} by a scan", keys.Count, deadLetters.DisplayName);
