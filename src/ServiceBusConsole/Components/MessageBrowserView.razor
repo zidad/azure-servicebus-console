@@ -295,7 +295,11 @@
         await PeekOnOpen();
     }
 
-    private Task PeekOnOpen() => Browser.PeeksOnOpen ? Peek(new FetchDialog.Request(DefaultPeekCount, null, false)) : Task.CompletedTask;
+    private async Task PeekOnOpen()
+    {
+        if (await Browser.ResolvePeeksOnOpenAsync()) await Peek(new FetchDialog.Request(DefaultPeekCount, null, false));
+        else StateHasChanged();
+    }
 
     private Task Peek(FetchDialog.Request request) => !Browser.CanPeek ? Task.CompletedTask :
         Load(ComponentStrings.MessageBrowserView_Peeking, () => Browser.PeekAsync(request.Count, request.From));

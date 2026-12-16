@@ -65,6 +65,26 @@ public sealed class NamespaceFeatureTests
     }
 
     [Test]
+    public async Task AQueueAPeekLeavesAlone_IsPeekedOnOpening_WhereOthersRequeue()
+    {
+        var app = new AppHarness();
+        app.OpenNamespace = info => new FakeQueuesOnlyNamespace(info, app.Services);
+        app.Messages.Kind = PeekKind.Requeues;
+        app.Messages.NonDestructiveQueues.Add("audit");
+        app.Queues.Queues.Add(new QueueInfo { Name = "audit", ActiveMessageCount = 1 });
+        app.Messages.Messages.Add(new MessageInfo { Key = MessageKey.From(1), State = MessageState.Peeked, Subject = "order-created" });
+        await using var terminal = await app.OpenQueuesAsync();
+        await terminal.WaitForTextAsync("Queues (1)", AppHarness.Timeout, Ct);
+        await AppHarness.WaitForTableFocusAsync(terminal);
+
+        await terminal.SendKeyAsync(ConsoleKey.Enter, '\r', cancellationToken: Ct);
+
+        var frame = await terminal.WaitForTextAsync("order-created", AppHarness.Timeout, Ct);
+        frame.ContainsText("Not peeked").ShouldBeFalse(frame.ScreenText);
+        app.Messages.Peeked.ShouldBe([new MessageSource.Queue("audit")]);
+    }
+
+    [Test]
     public async Task WhenAPeekRequeues_TheBrowserWaitsForP_AndSaysWhy()
     {
         var app = new AppHarness();

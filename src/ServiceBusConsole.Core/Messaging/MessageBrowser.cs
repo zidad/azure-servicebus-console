@@ -94,8 +94,22 @@ public sealed class MessageBrowser(MessageSource source, IBroker ns) : IAsyncDis
 
     public bool CanPeek => Broker is IHasPeek;
 
-    /// <summary>Whether opening the source peeks: only when peeking leaves the messages as they were.</summary>
-    public bool PeeksOnOpen => Broker is IHasPeek { Peek.Kind: PeekKind.NonDestructive };
+    /// <summary>Whether opening the source peeks: only when peeking leaves the messages as they were. False until <see cref="ResolvePeeksOnOpenAsync"/>.</summary>
+    public bool PeeksOnOpen { get; private set; }
+
+    /// <summary>Asks the broker what a peek of the source does, for <see cref="PeeksOnOpen"/>; a failure counts as no, so the peek reports it.</summary>
+    public async Task<bool> ResolvePeeksOnOpenAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            PeeksOnOpen = Broker is IHasPeek { Peek: var peek } && await peek.KindOfAsync(Source, ct) == PeekKind.NonDestructive;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            PeeksOnOpen = false;
+        }
+        return PeeksOnOpen;
+    }
 
     /// <summary>Whether the source has a dead-letter side to switch to.</summary>
     public bool HasDeadLetters => Broker is IHasDeadLetters;

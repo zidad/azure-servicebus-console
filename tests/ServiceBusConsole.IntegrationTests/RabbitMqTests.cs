@@ -102,7 +102,7 @@ public sealed class RabbitMqTests(Brokers brokers)
         message.TransportProperties.Single(p => p.Id == "correlationId").Text.ShouldBe("c-1");
         message.TransportProperties.Single(p => p.Id == "redelivered").Text.ShouldBe("false");
         again.ShouldHaveSingleItem().TransportProperties.Single(p => p.Id == "redelivered").Text.ShouldBe("true");
-        broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.Kind.ShouldBe(PeekKind.Requeues);
+        (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.KindOfAsync(Queue(queue), Ct)).ShouldBe(PeekKind.Requeues);
     }
 
     [Test]
@@ -158,6 +158,7 @@ public sealed class RabbitMqTests(Brokers brokers)
         await using var broker = brokers.OpenRabbitMq();
         await SendAsync(broker, "it-stream-seek", "a", "b", "c", "d");
         var seek = broker.ShouldBeAssignableTo<IHasSeek>().ShouldNotBeNull().Seek;
+        (await broker.ShouldBeAssignableTo<IHasPeek>().ShouldNotBeNull().Peek.KindOfAsync(Queue("it-stream-seek"), Ct)).ShouldBe(PeekKind.NonDestructive);
 
         var fromTwo = (await seek.PeekFromAsync(Queue("it-stream-seek"), 2, 100, Ct).ToListAsync(Ct)).SelectMany(p => p).ToList();
         var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await seek.PeekFromAsync(Queue("it-seek-quorum"), 2, 100, Ct).ToListAsync(Ct));

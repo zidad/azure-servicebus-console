@@ -19,7 +19,8 @@ internal sealed class MessageService(AmqpConnection amqp, IManagementClient mana
     // A stream doesn't say where it ends: a peek ends once no message arrived for this long.
     private static readonly TimeSpan StreamIdle = TimeSpan.FromSeconds(1);
 
-    public PeekKind Kind => PeekKind.Requeues;
+    public async Task<PeekKind> KindOfAsync(MessageSource source, CancellationToken ct = default) =>
+        await TypeOfAsync(await QueueOfAsync(source, ct), ct) == QueueType.Stream ? PeekKind.NonDestructive : PeekKind.Requeues;
 
     /// <summary>
     /// Takes the messages without acknowledging them, then puts them all back in order: they come back redelivered. A nack
