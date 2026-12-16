@@ -29,7 +29,7 @@ public sealed class IncomingTraffic(IMetricsService metrics, LiveCountsOptions o
     /// <summary>Render; after each load.</summary>
     public required Func<Task> Changed { get; init; }
 
-    public IReadOnlyList<MetricPoint> Of(string entity) => Traffic?.Of(entity) ?? [];
+    public IReadOnlyList<MetricPoint> Of(string entity, EntityKind kind) => Traffic?.Of(entity, kind) ?? [];
 
     /// <summary>Loads, then keeps reloading until <see cref="Dispose"/>; a failed load keeps what was shown.</summary>
     public async Task RunAsync()

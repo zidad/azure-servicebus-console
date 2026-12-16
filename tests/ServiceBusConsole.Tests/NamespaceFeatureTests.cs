@@ -41,6 +41,28 @@ public sealed class NamespaceFeatureTests
     }
 
     [Test]
+    public async Task TopicsWithTheirOwnFields_ShowThem_WithoutScheduledOrTransferCounts()
+    {
+        var app = new AppHarness();
+        app.OpenNamespace = info => new FakeTopicsNamespace(info, app.Services);
+        app.Topics.Topics.Add(new TopicInfo { Name = "orders", SubscriptionCount = 1, Properties = [new("type", "Type", "topic")] });
+        app.Topics.Subscriptions.Add(new SubscriptionInfo { Name = "created", TopicName = "orders", ActiveMessageCount = 2, Properties = [new("bindingKeys", "Binding keys", "order.created")] });
+        await using var terminal = await app.OpenTopicsAsync();
+
+        var frame = await terminal.WaitForTextAsync("Topics (1)", AppHarness.Timeout, Ct);
+        frame.ContainsText("Scheduled").ShouldBeFalse(frame.ScreenText);
+        frame.GetLine(Enumerable.Range(0, frame.Height).First(y => frame.GetLine(y).Contains("Topic "))).ShouldContain("Type");
+        frame.GetLine(Enumerable.Range(0, frame.Height).First(y => frame.GetLine(y).Contains("│ orders"))).ShouldContain("topic");
+
+        await AppHarness.WaitForTableFocusAsync(terminal);
+        await terminal.SendKeyAsync(ConsoleKey.Enter, '\r', cancellationToken: Ct);
+
+        frame = await terminal.WaitForTextAsync("order.created", AppHarness.Timeout, Ct);
+        frame.ContainsText("Binding keys").ShouldBeTrue(frame.ScreenText);
+        frame.ContainsText("Transfer").ShouldBeFalse(frame.ScreenText);
+    }
+
+    [Test]
     public async Task WithoutDeadLetters_NoDlqColumnPurgeOrTab_AndTheBrowserPeeksTheActiveQueue()
     {
         var app = new AppHarness();

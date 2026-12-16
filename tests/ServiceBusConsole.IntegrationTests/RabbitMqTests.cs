@@ -444,13 +444,13 @@ public sealed class RabbitMqTests(Brokers brokers)
     }
 
     [Test]
-    public async Task Sending_ToAMissingQueue_Fails()
+    public async Task Sending_ToNoQueueOrExchange_Fails()
     {
         await using var broker = brokers.OpenRabbitMq();
 
         var failure = await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(broker, "it-missing", "lost"));
 
-        failure.Message.ShouldBe("No queue it-missing in virtual host /");
+        failure.Message.ShouldBe("No queue or exchange it-missing in virtual host /");
     }
 
     [Test]
@@ -494,6 +494,48 @@ public sealed class RabbitMqTests(Brokers brokers)
         listing.Message.ShouldBe("Can't reach the RabbitMQ management API at localhost:1: check rabbitmq.management");
         sending.Message.ShouldBe("Can't reach RabbitMQ at localhost:1: check rabbitmq.amqp");
     }
+
+    [Test]
+    public async Task Exchanges_AreTopics_TheirBoundQueuesSubscriptions_AndASubjectRoutesASend()
+    {
+        const string vhost = "it-exchanges";
+        await CreateVhostAsync(vhost);
+        await brokers.Management.CreateExchangeAsync(vhost, "orders", new ExchangeInfo("topic"), Ct);
+        await DeclareAsync("all-orders", vhost: vhost);
+        await DeclareAsync("created", vhost: vhost);
+        await brokers.Management.CreateQueueBindingAsync(vhost, "orders", "all-orders", new BindingInfo("order.*"), Ct);
+        await brokers.Management.CreateQueueBindingAsync(vhost, "orders", "created", new BindingInfo("order.created"), Ct);
+        await brokers.Management.CreateQueueBindingAsync(vhost, "orders", "created", new BindingInfo("order.new"), Ct);
+        await using var broker = brokers.OpenRabbitMq(vhost);
+        var topics = broker.ShouldBeAssignableTo<IHasTopics>().ShouldNotBeNull().Topics;
+
+        await broker.Messages.SendAsync("orders", [Outgoing("order.created"), Outgoing("order.paid")], Ct).LastAsync(Ct);
+
+        var topic = (await topics.GetTopicsAsync(Ct).ToListAsync(Ct)).ShouldHaveSingleItem();
+        (topic.Name, topic.SubscriptionCount, topic.Properties.Single().Value).ShouldBe(("orders", 2, "topic"));
+        (await PeekAsync(broker, new MessageSource.Subscription("orders", "all-orders"))).Select(m => m.Subject).ShouldBe(["order.created", "order.paid"]);
+        var created = await PeekAsync(broker, new MessageSource.Subscription("orders", "created"));
+        created.ShouldHaveSingleItem().Subject.ShouldBe("order.created");
+        await Eventually(async () => await topics.GetSubscriptionsAsync("orders", Ct).ToListAsync(Ct) is var subscriptions
+            && subscriptions.OrderBy(s => s.Name).Select(s => (s.Name, s.ActiveMessageCount, s.Properties.Single().Value))
+                .SequenceEqual([("all-orders", 2L, "order.*"), ("created", 1L, "order.created, order.new")]));
+        (await topics.GetAllSubscriptionsAsync(Ct).CountAsync(Ct)).ShouldBe(2);
+
+        // A copy goes to the exchange with the key it was published with, so every queue bound to that key gets one.
+        await broker.Messages.SendCopiesAsync(new MessageSource.Subscription("orders", "created"), created, Ct).LastAsync(Ct);
+        (await PeekAsync(broker, "all-orders")).Count.ShouldBe(3);
+        (await PeekAsync(broker, "created")).Count.ShouldBe(2);
+
+        var deletion = broker.ShouldBeAssignableTo<IHasDeletion>().ShouldNotBeNull().Deletion;
+        await deletion.DeleteSubscriptionAsync("orders", "created", Ct);
+        (await topics.GetSubscriptionsAsync("orders", Ct).Select(s => s.Name).ToListAsync(Ct)).ShouldBe(["all-orders"]);
+        (await broker.Queues.GetQueuesAsync(Ct).Select(q => q.Name).ToListAsync(Ct)).ShouldContain("created");
+        await deletion.DeleteTopicAsync("orders", Ct);
+        (await topics.GetTopicsAsync(Ct).ToListAsync(Ct)).ShouldBeEmpty();
+        await Should.ThrowAsync<InvalidOperationException>(() => broker.Messages.SendAsync("orders", [Outgoing("order.created")], Ct).LastAsync(Ct).AsTask());
+    }
+
+    private static OutgoingMessage Outgoing(string subject) => new() { Body = System.Text.Encoding.UTF8.GetBytes(subject), Subject = subject };
 
     private static MessageSource.Queue Queue(string name) => new(name);
 

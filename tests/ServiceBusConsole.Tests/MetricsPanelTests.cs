@@ -91,7 +91,7 @@ public sealed class MetricsPanelTests
         await terminal.SendKeyAsync(ConsoleKey.DownArrow, '\0', cancellationToken: Ct);
 
         await terminal.WaitUntilAsync(f => ChartsShown(f, "📢 topic notifications"), AppHarness.Timeout, cancellationToken: Ct);
-        app.Metrics.Requested.OfType<MetricsScope.Entity>().Select(e => e.Name).ShouldBe(["order-events", "notifications"]);
+        app.Metrics.Requested.ShouldBe([new MetricsScope.Entity("order-events", EntityKind.Topic), new MetricsScope.Entity("notifications", EntityKind.Topic)]);
     }
 
     [Test]
@@ -109,7 +109,7 @@ public sealed class MetricsPanelTests
         await AppHarness.WaitForTableFocusAsync(terminal, topicTable);
         var frame = await terminal.WaitUntilAsync(f => f.ContainsText("shipping") && ChartsShown(f, "📢 topic order-events"), AppHarness.Timeout, cancellationToken: Ct);
         frame.ContainsText("📥 order-events").ShouldBeTrue(frame.ScreenText);
-        app.Metrics.Requested.OfType<MetricsScope.Entity>().Select(e => e.Name).ShouldAllBe(name => name == "order-events");
+        app.Metrics.Requested.ShouldAllBe(scope => scope == new MetricsScope.Entity("order-events", EntityKind.Topic));
     }
 
     [Test]

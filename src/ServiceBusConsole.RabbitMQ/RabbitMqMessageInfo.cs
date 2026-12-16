@@ -25,6 +25,13 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
 
     public required ulong DeliveryTag { get; init; }
 
+    /// <summary>The key it was first published with: a dead letter's from its history, as the broker delivers it with the dead-letter key.</summary>
+    public required string RoutingKey { get; init; }
+
+    public static string OriginalRoutingKey(MessageInfo message) => message is RabbitMqMessageInfo { RoutingKey: var key }
+        ? key
+        : throw new ArgumentException(Strings.FormatRabbitMqMessageInfo_NotReceived(message.Key), nameof(message));
+
     public static RabbitMqMessageInfo From(BasicGetResult result, MessageState state) =>
         From(result.DeliveryTag, result.Redelivered, result.Exchange, result.RoutingKey, result.BasicProperties, result.Body, state);
 
@@ -42,6 +49,9 @@ internal sealed record RabbitMqMessageInfo : MessageInfo
         {
             Amqp = props,
             DeliveryTag = deliveryTag,
+            RoutingKey = death is not null && death.TryGetValue("routing-keys", out var keys) && keys is IEnumerable list && list.Cast<object?>().FirstOrDefault() is { } first
+                ? Text(first)
+                : routingKey,
             Key = offset is { } position ? MessageKey.From(position) : new(deliveryTag.ToString(CultureInfo.InvariantCulture)),
             State = state,
             MessageId = props.MessageId ?? "",

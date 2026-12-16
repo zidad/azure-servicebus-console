@@ -15,9 +15,6 @@
   <data name="MessageService_NoQueue" xml:space="preserve">
     <value>No queue {queue} in virtual host {vhost}</value>
   </data>
-  <data name="MessageService_NotAQueue" xml:space="preserve">
-    <value>{source} is not a queue: RabbitMQ has no topic subscriptions</value>
-  </data>
   <data name="RabbitMqMessageInfo_NotReceived" xml:space="preserve">
     <value>Message #{key} was not received from RabbitMQ</value>
   </data>
@@ -128,5 +125,17 @@
   </data>
   <data name="RabbitMqProperties_State" xml:space="preserve">
     <value>State</value>
+  </data>
+  <data name="RabbitMqProperties_BindingKeys" xml:space="preserve">
+    <value>Binding keys</value>
+  </data>
+  <data name="MessageService_NoExchange" xml:space="preserve">
+    <value>No exchange {exchange} in virtual host {vhost}</value>
+  </data>
+  <data name="MessageService_Unroutable" xml:space="preserve">
+    <value>Exchange {exchange} routes {routingKey} to no queue</value>
+  </data>
+  <data name="MessageService_NoQueueOrExchange" xml:space="preserve">
+    <value>No queue or exchange {name} in virtual host {vhost}</value>
   </data>
 </root>
