@@ -72,6 +72,8 @@ public sealed class CachedConnectionTreeTests
     {
         public ConcurrentQueue<SynchronizationContext?> Calls { get; } = new();
 
+        public IReadOnlyList<ConnectionInfo> KnownConnections => [ConnectionInfo.Emulator];
+
         public async IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
         {
             Calls.Enqueue(SynchronizationContext.Current);

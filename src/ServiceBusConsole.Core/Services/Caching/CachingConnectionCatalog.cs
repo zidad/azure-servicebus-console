@@ -4,6 +4,8 @@ namespace ServiceBusConsole.Core.Services.Caching;
 
 public sealed class CachingConnectionCatalog(IConnectionCatalog inner, FileCache cache) : IConnectionCatalog
 {
+    public IReadOnlyList<ConnectionInfo> KnownConnections => inner.KnownConnections;
+
     public IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default) =>
         cache.CachedThenLiveAsync("subscriptions.json", () => inner.GetConnectionsAsync(ct), s => s, ct);
 

@@ -50,6 +50,23 @@ public sealed class ConnectionPageTests
     }
 
     [Test]
+    public async Task ATransportWithoutAnEmulator_ListsItsKnownConnectionOnce_AndSelectsIt()
+    {
+        var server = new ConnectionInfo("localhost:15672", "http://localhost:15672/");
+        var app = new AppHarness();
+        app.Catalog.KnownConnections = [server];
+        app.Catalog.Connections.Add(server);
+        app.Catalog.Brokers.Add(new BrokerInfo { Name = "shop", Address = "localhost:15672/shop" });
+        await using var terminal = await app.StartAsync();
+        await AppHarness.WaitForTableFocusAsync(terminal);
+
+        var frame = await terminal.WaitForTextAsync("shop", AppHarness.Timeout, Ct);
+
+        frame.ContainsText("Local Emulator").ShouldBeFalse(frame.ScreenText);
+        frame.ScreenText.Split("🔑 localhost:15672").Length.ShouldBe(2, frame.ScreenText);
+    }
+
+    [Test]
     public async Task SubscriptionListingFails_ShowsError_AndEmulatorStillWorks()
     {
         var app = new AppHarness();

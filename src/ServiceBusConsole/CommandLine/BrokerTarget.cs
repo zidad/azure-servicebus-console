@@ -19,7 +19,7 @@ public sealed record BrokerTarget(string? Connection = null, string? Broker = nu
             ?? await service.GetCurrentConnectionIdAsync(ct)
             ?? throw new CommandFailure(ExitCodes.Usage, Terms.Current.NoDefaultConnection);
         var startup = new StartupTarget(wanted);
-        if (startup.Matches(ConnectionInfo.Emulator)) return ConnectionInfo.Emulator;
+        if (service.KnownConnections.FirstOrDefault(startup.Matches) is { } known) return known;
         return await service.GetConnectionsAsync(ct).FirstOrDefaultAsync(startup.Matches, ct)
             ?? throw new CommandFailure(ExitCodes.NotFound, CommandLineStrings.FormatBrokerTarget_ConnectionNotFound(Terms.Connection.OneInText, wanted));
     }

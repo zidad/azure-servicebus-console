@@ -236,7 +236,7 @@
     <value>Name</value>
   </data>
   <data name="ConnectionTree_DefaultSubscription" xml:space="preserve">
-    <value>{id}  (az default)</value>
+    <value>{id}  ({mark})</value>
   </data>
   <data name="ConnectionTree_Opened" xml:space="preserve">
     <value>Opened</value>

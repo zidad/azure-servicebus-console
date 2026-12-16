@@ -11,6 +11,8 @@ internal sealed class NamespaceService(ArmClient armClient, ILogger<NamespaceSer
     // Bounds live namespace checks across all subscriptions; cached answers never wait for this.
     private readonly SemaphoreSlim _checks = new(4);
 
+    public IReadOnlyList<ConnectionInfo> KnownConnections { get; } = [ConnectionInfo.Emulator];
+
     public IAsyncEnumerable<ConnectionInfo> GetConnectionsAsync(CancellationToken ct = default) =>
         armClient.GetSubscriptions().GetAllAsync(ct)
             .Select(sub => new ConnectionInfo(sub.Data.DisplayName, sub.Data.SubscriptionId));

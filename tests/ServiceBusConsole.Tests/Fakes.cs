@@ -5,6 +5,8 @@ namespace ServiceBusConsole.Tests;
 
 public sealed class FakeConnectionCatalog : IConnectionCatalog
 {
+    public IReadOnlyList<ConnectionInfo> KnownConnections { get; set; } = [ConnectionInfo.Emulator];
+
     public List<BrokerInfo> Brokers { get; } = [];
     public List<ConnectionInfo> Connections { get; } = [];
     public Exception? ConnectionsError { get; set; }

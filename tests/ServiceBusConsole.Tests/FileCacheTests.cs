@@ -6,14 +6,12 @@ namespace ServiceBusConsole.Tests;
 public sealed class FileCacheTests
 {
     [Test]
-    public void RegisteredLikeTheApp_UsesTheUserCacheFolder()
+    public void EachApp_CachesInAFolderOfItsName_UnlessItKeepsAnEarlierOne()
     {
-        using var services = new ServiceCollection().AddLogging().AddSingleton<FileCache>().BuildServiceProvider();
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-        var cache = services.GetRequiredService<FileCache>();
-
-        cache.CacheDirectory.ShouldBe(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sb-console"));
+        new AppIdentity("rmqsb", "").CacheDirectory.ShouldBe(Path.Combine(root, "rmqsb"));
+        new AppIdentity("azsb", "") { CacheFolder = "sb-console" }.CacheDirectory.ShouldBe(Path.Combine(root, "sb-console"));
     }
 
     private static FileCache NewCache() =>

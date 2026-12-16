@@ -9,6 +9,9 @@ namespace ServiceBusConsole.Abstractions;
 /// <param name="NoDefaultConnection">Why a command without the connection option has none: the Azure CLI has no current subscription.</param>
 public sealed record BrokerTerms(LevelTerm Connection, LevelTerm Broker, string SignInHint, string NoDefaultConnection)
 {
+    /// <summary>Beside the current connection's ID, <c>az default</c>; none where there is only one.</summary>
+    public string? CurrentConnectionMark { get; init; }
+
     /// <summary>For an app without a transport, such as tests of commands that never open a broker.</summary>
     public static BrokerTerms Generic { get; } = new(
         new(Strings.BrokerTerms_Connection, Strings.BrokerTerms_Connections, Strings.BrokerTerms_ConnectionInText, Strings.BrokerTerms_ConnectionsInText,

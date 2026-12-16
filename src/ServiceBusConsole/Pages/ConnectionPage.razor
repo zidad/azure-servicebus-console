@@ -124,10 +124,16 @@
         NavState.Startup = null;
         var fromCommandLine = _startup is not null;
         var returning = NavState.Connection is not null;
-        var subscription = NavState.Connection ?? ConnectionInfo.Emulator;
-        var ns = returning ? Current.Broker?.Info : BrokerInfo.Emulator;
-        Tree.Reveal(subscription);
-        _selectKey = KeyOf(subscription, ns);
+        if (NavState.Connection is { } connection)
+        {
+            Tree.Reveal(connection);
+            _selectKey = KeyOf(connection, Current.Broker?.Info);
+        }
+        else if (FirstKnown() is ({ } known, var broker))
+        {
+            Tree.Reveal(known);
+            _selectKey = KeyOf(known, broker);
+        }
         _ = Catalog.EnsureLoadedAsync();
         _azDefaultId = await ConnectionCatalog.GetCurrentConnectionIdAsync();
         if (!returning && !fromCommandLine && _azDefaultId is { } current)
@@ -146,6 +152,13 @@
         ApplyStartup();
         StateHasChanged();
     });
+
+    // Selected at start: the first connection known without a request, on its broker when it has only that one (the emulator).
+    private (ConnectionInfo?, BrokerInfo?) FirstKnown() => ConnectionCatalog.KnownConnections.FirstOrDefault() switch
+    {
+        { IsEmulator: true } emulator => (emulator, BrokerInfo.Emulator),
+        var known => (known, null),
+    };
 
     private static string KeyOf(ConnectionInfo subscription, BrokerInfo? ns)
     {
@@ -171,7 +184,7 @@
             if (loading) return;
             _startup = null;
             if (!startup.IsAzureCliDefault) _startupError = PageStrings.FormatConnection_ConnectionNotFound(Terms.Connection.One, startup.Connection);
-            SelectNode(ConnectionInfo.Emulator, BrokerInfo.Emulator);
+            if (FirstKnown() is ({ } known, var broker)) SelectNode(known, broker);
             return;
         }
         Tree.Reveal(subscription);
