@@ -2,7 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/ServiceBusConsole/ServiceBusConsole.csproj" />
     <ProjectReference Include="../../src/ServiceBusConsole.BundledPlugins/ServiceBusConsole.BundledPlugins.csproj" />
-    <ProjectReference Include="../../lib/RazorConsole/src/RazorConsole.Testing/RazorConsole.Testing.csproj" />
+    <PackageReference Include="RazorConsole.Testing" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="RazorConsole.Core.Rendering" />

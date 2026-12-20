@@ -7,10 +7,10 @@
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="RazorConsole.Core" />
     <ProjectReference Include="../ServiceBusConsole.Abstractions/ServiceBusConsole.Abstractions.csproj" />
     <ProjectReference Include="../ServiceBusConsole.Core/ServiceBusConsole.Core.csproj" />
     <ProjectReference Include="../ServiceBusConsole.Plugins/ServiceBusConsole.Plugins.csproj" />
-    <ProjectReference Include="../../lib/RazorConsole/src/RazorConsole.Core/RazorConsole.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="ServiceBusConsole.Abstractions" />

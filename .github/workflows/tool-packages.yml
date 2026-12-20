@@ -40,8 +40,6 @@ jobs:
       ARCHIVE: azsb-${{ inputs.version }}-${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -106,8 +104,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - uses: actions/setup-dotnet@v6
         with:

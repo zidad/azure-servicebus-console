@@ -13,19 +13,13 @@ git rebase origin/main
 
 Resolve any conflicts, then push with `--force-with-lease`.
 
-The fork's `azsb` branch (`lib/RazorConsole`) is always **one commit** on top of upstream `RazorConsole/RazorConsole` main, so `git diff upstream/main azsb` shows every customization at once. Keep that commit minimal, aiming to switch back to the RazorConsole NuGet package:
+## RazorConsole
 
-- Component behaviour lives in the app (`Components/`, `Components/Lists/`): `SelectableList`, `NavigableTBody`, `SelectableRow` and `KeyButton` render RazorConsole's element protocol (`<scrollable>`, `<tbody>`, `<tr data-selected-bg>`, `data-focusable`) themselves
-- Need a RazorConsole component to behave differently? Copy it into `Components/` and change the copy; never change the fork's components
-- The fork only holds engine fixes (layout, rendering, input) and the smallest hooks the app cannot add itself, each with an upstream PR or one to open; drop it once upstream has it
+RazorConsole comes from its nightly NuGet packages (`RazorConsole.Core`, `RazorConsole.Testing`, `1.0.0-alpha.<date>-<time>`; each nuspec's `repository` names its upstream commit), one version for both in `Directory.Packages.props`:
 
-With every change:
-
-- Rebase that commit onto the latest upstream main; where upstream merged one of our PRs or an equivalent fix, keep upstream's version
-- Check each remaining customization for an upstream replacement; remove the patch and the app workaround when one exists
-- New fork changes: commit, then fold back into one commit (`git reset --soft upstream/main && git commit`); the message lists the customizations by area
-- Upstream PRs come from separate `fix/*` branches off upstream main, never from `azsb`
-- Run the fork and app tests, push `azsb` with `--force-with-lease`, bump the submodule pointer in the same PR
+- Component behavior lives in the app (`Components/`, `Components/Lists/`): `SelectableList`, `NavigableTBody`, `SelectableRow` and `KeyButton` render RazorConsole's element protocol (`<scrollable>`, `<tbody>`, `<tr data-selected-bg>`, `data-focusable`) themselves
+- Need a RazorConsole component to behave differently? Copy it into `Components/` and change the copy
+- Engine fixes (layout, rendering, input) and hooks the app cannot add itself go upstream: a `fix/*` branch off upstream main in the `zidad/RazorConsole` fork, its PR to `RazorConsole/RazorConsole`; bump the package once a nightly includes it
 
 ## Releases
 
@@ -50,7 +44,7 @@ Tests use TUnit on Microsoft.Testing.Platform with Shouldly assertions; `Ct` (`t
 - Click with `AppHarness.ClickTextAsync`/`ClickSettledAsync`: they click once the target has stayed on the same cell for `SettleTime`, since rows loading in the background move it. Before keys to a page that reloads in place (F6, a new peek), `AppHarness.WaitForSettledAsync`: screen and focus unchanged for `SettleTime`. CI's `ui-stress` job repeats the UI tests on 2 cores
 - Dialogs take focus one render after their text appears: `AppHarness.WaitForFocusAsync(terminal, focusOrder)` before typing into one.
 - `tests/ServiceBusConsole.IntegrationTests` runs the Azure transport against the real Service Bus emulator, and the RabbitMQ transport against RabbitMQ with its management plugin, which the Aspire AppHost (`tools/ServiceBusConsole.AppHost`, Aspire 13.6: DCP from NuGet, no Aspire CLI) starts in Docker on free ports, once per test session (`Brokers`, `[ClassDataSource<Brokers>(Shared = SharedType.PerTestSession)]`; `OpenEmulator()`, `OpenRabbitMq()`). RabbitMQ tests declare their own `it-*` quorum queues over AMQP; queue counts lag by the management API's statistics interval. Only with `AZSB_INTEGRATION=1` (CI's `integration` job); otherwise they skip. The emulator has no management API: its entities are the project's own `emulator/Config.json` (`it-*`), passed to the AppHost as `EmulatorConfig` and to `AddAzureServiceBus(sb => sb.Emulator(connectionString, configFile))`; a test uses its own entity. The fixture passes `ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE=false`: exporting the dev certificate's key waits on a macOS keychain prompt
-- RazorConsole bugs found by tests are fixed in the fork (`azsb`), not worked around in the app.
+- RazorConsole bugs found by tests are fixed upstream, not worked around in the app.
 - Keys go only to the focused element; they do not bubble. Page `HandleKeyDown` runs only via components that forward `OnKeyDown`.
 - `AppHarness` gives each test its own `FileCache` directory under the temp folder.
 - UI tests run at most one per core (`TestParallelism.cs`), and one at a time per class: a new UI test class gets `[NotInParallel(nameof(TheClass))]`. TUnit's defaults (4 per core, tests of a class in parallel) starve their render timeouts.
@@ -94,7 +88,7 @@ Authentication uses the Azure CLI's login by default — no connection strings o
 
 This is a .NET 11 terminal UI app that browses Azure Service Bus namespaces, queues, topics, and messages. The UI runs entirely in the terminal using **RazorConsole.Core** — a library that renders Blazor-style Razor components to the terminal via Spectre.Console.
 
-**Layout:** `src/ServiceBusConsole` (the terminal UI and command line, a Razor class library shared by every broker's app), `src/ServiceBusConsole.Azsb` (azsb: that UI on Azure Service Bus, packed as the tool), `src/ServiceBusConsole.Rmqsb` (rmqsb: that UI on RabbitMQ; not released yet), `src/ServiceBusConsole.Core`, `src/ServiceBusConsole.Abstractions`, `src/ServiceBusConsole.AzureServiceBus`, `src/ServiceBusConsole.RabbitMQ`, `src/ServiceBusConsole.Plugins` (plugin contracts), bundled plugins `src/ServiceBusConsole.Plugins.<Name>`, listed in `src/ServiceBusConsole.BundledPlugins`, a test project per tested project under `tests/`, `lib/RazorConsole` (fork submodule). Shared build settings in `Directory.Build.props`, package versions in `Directory.Packages.props` (central package management). One type per file; namespaces follow project and folders (`ServiceBusConsole.<Folder>`, `ServiceBusConsole.AzureServiceBus.Emulator`), imported globally via `<Using>` in the csproj and `_Imports.razor`.
+**Layout:** `src/ServiceBusConsole` (the terminal UI and command line, a Razor class library shared by every broker's app), `src/ServiceBusConsole.Azsb` (azsb: that UI on Azure Service Bus, packed as the tool), `src/ServiceBusConsole.Rmqsb` (rmqsb: that UI on RabbitMQ; not released yet), `src/ServiceBusConsole.Core`, `src/ServiceBusConsole.Abstractions`, `src/ServiceBusConsole.AzureServiceBus`, `src/ServiceBusConsole.RabbitMQ`, `src/ServiceBusConsole.Plugins` (plugin contracts), bundled plugins `src/ServiceBusConsole.Plugins.<Name>`, listed in `src/ServiceBusConsole.BundledPlugins`, a test project per tested project under `tests/`. Shared build settings in `Directory.Build.props`, package versions in `Directory.Packages.props` (central package management). One type per file; namespaces follow project and folders (`ServiceBusConsole.<Folder>`, `ServiceBusConsole.AzureServiceBus.Emulator`), imported globally via `<Using>` in the csproj and `_Imports.razor`.
 
 **Names:** shared code names no transport. A *connection* (`ConnectionInfo`, `IConnectionCatalog`, `ConnectionList`) is what lists brokers: an Azure subscription, a RabbitMQ server. A *broker* (`IBroker`, `BrokerInfo` with its `Address`, `CurrentBroker`, `BrokerSwitcher`, `RecentBrokers`, `BrokerCommand`) is what is browsed: a Service Bus namespace, a RabbitMQ virtual host. *Subscription* in shared code is a topic's subscription only. A transport's own code keeps its own words (`NamespaceOpener`, `StandardNamespace`). What the user reads comes from the transport's `BrokerTerms` (`ServiceBusTerms.Terms`: subscription, namespace; `BrokerTerms.Generic` without a transport): each level's label, in-sentence and plural forms, icon, CLI option (`-s/--subscription`, `-n/--namespace`, with `--connection` and `--broker` as aliases) and its help, plus the sign-in hint. `BrokerTransport.Terms` reaches the UI through `Terms` (`UI/`, set once by `TerminalApp` like `Theme`) and Core through DI. Shared strings take the words as placeholders (`{broker}`, `{brokers}`, `{connectionLabel}`); never write "namespace" or "subscription" (for a level) in a shared string. Tests use `TestTerms.ServiceBus`, set for the session Cached JSON, session JSON and template keys keep their earlier names (`FullyQualifiedNamespace`, `subscription`, `namespace`), so existing caches and plugins keep working.
 

@@ -31,8 +31,4 @@
   <Folder Name="/tools/">
     <Project Path="tools/ServiceBusConsole.AppHost/ServiceBusConsole.AppHost.csproj" />
   </Folder>
-  <Folder Name="/lib/">
-    <Project Path="lib/RazorConsole/src/RazorConsole.Core/RazorConsole.Core.csproj" />
-    <Project Path="lib/RazorConsole/src/RazorConsole.Testing/RazorConsole.Testing.csproj" />
-  </Folder>
 </Solution>

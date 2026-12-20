@@ -1,4 +1,0 @@
-[submodule "lib/RazorConsole"]
-	path = lib/RazorConsole
-	url = https://github.com/zidad/RazorConsole.git
-	branch = azsb
