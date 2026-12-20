@@ -412,7 +412,7 @@ Authentication uses Microsoft Entra ID, by default through the Azure CLI (`azure
 ## Running from source
 
 ```bash
-git clone --recurse-submodules https://github.com/zidad/azure-servicebus-console
+git clone https://github.com/zidad/azure-servicebus-console
 cd azure-servicebus-console
 az login
 dotnet run --project src/ServiceBusConsole.Azsb

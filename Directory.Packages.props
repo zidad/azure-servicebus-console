@@ -16,7 +16,9 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <PackageVersion Include="RabbitMQ.Client" Version="7.2.2" />
-    <!-- Pinned to what lib/RazorConsole builds against. -->
+    <PackageVersion Include="RazorConsole.Core" Version="1.0.0-alpha.20261218-201528" />
+    <PackageVersion Include="RazorConsole.Testing" Version="1.0.0-alpha.20261218-201528" />
+    <!-- Pinned to what RazorConsole builds against. -->
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="System.CommandLine" Version="3.0.0" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
