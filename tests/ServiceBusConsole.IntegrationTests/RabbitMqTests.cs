@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using EasyNetQ.Management.Client;
 using EasyNetQ.Management.Client.Model;
 using Microsoft.Extensions.DependencyInjection;
@@ -417,11 +418,14 @@ public sealed class RabbitMqTests(Brokers brokers)
     [Test]
     public async Task Copies_KeepTheProperties_AndTheOriginalsStay()
     {
+        const string trace = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        using var console = new Activity("console").Start();
         await DeclareAsync("it-copy");
         await using var broker = brokers.OpenRabbitMq();
         await broker.Messages.SendAsync("it-copy", [new OutgoingMessage
         {
-            Body = "original"u8.ToArray(), MessageId = "m-1", Subject = "kind", Properties = [new("source", "it")],
+            Body = "original"u8.ToArray(), MessageId = "m-1", Subject = "kind",
+            Properties = [new("source", "it"), new("traceparent", trace)],
         }], Ct).LastAsync(Ct);
         var peeked = await PeekAsync(broker, "it-copy");
 
@@ -429,7 +433,7 @@ public sealed class RabbitMqTests(Brokers brokers)
 
         var both = await ReceiveAllAsync(broker, "it-copy");
         both.Select(m => (m.MessageId, m.Subject, m.BodyText)).ShouldBe([("m-1", "kind", "original"), ("m-1", "kind", "original")]);
-        both[1].Properties.ShouldBe([new("source", "it")]);
+        both[1].Properties.ShouldBe([new("source", "it"), new("traceparent", trace)], ignoreOrder: true);
     }
 
     [Test]
