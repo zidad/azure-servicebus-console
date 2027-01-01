@@ -38,6 +38,35 @@ public sealed class LockedMessagesTests
     }
 
     [Test]
+    public async Task StartScan_AHeldMessageDeliveredAgain_IsHeldByItsNewLock()
+    {
+        var receiver = new FakeReceiver(count: 3, batchSize: 1) { DropLinkAfter = 1 };
+        var locked = LockedMessages.StartScan(receiver, [MessageKey.From(1), MessageKey.From(3)], 100, NullLogger.Instance, Ct);
+
+        var found = await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct);
+        foreach (var m in found) await locked.CompleteAsync(m, Ct);
+
+        found.Select(m => m.Number()).ShouldBe([1L, 3L]);
+        receiver.CompletedIn.Select(c => c.SequenceNumber).Order().ShouldBe([1L, 3L]);
+        receiver.Abandoned.ShouldBe([2L]);
+        await locked.DisposeAsync();
+    }
+
+    [Test]
+    public async Task StartReceive_AHeldMessageDeliveredAgain_ArrivesOnce_AndDoesNotCount()
+    {
+        var receiver = new FakeReceiver(count: 5, batchSize: 1) { DropLinkAfter = 1 };
+        var locked = LockedMessages.StartReceive(receiver, 3, NullLogger.Instance, Ct);
+
+        var found = await locked.Held.ReadAllAsync(Ct).ToListAsync(Ct);
+        foreach (var m in found) await locked.CompleteAsync(m, Ct);
+
+        found.Select(m => m.Number()).ShouldBe([1L, 2L, 3L]);
+        await locked.DisposeAsync();
+        receiver.Abandoned.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task ALostLock_ArrivesOnLockLost_AndTheMessageIsNoLongerHeld()
     {
         var receiver = new FakeReceiver(count: 1, batchSize: 1) { LockFor = TimeSpan.FromSeconds(1), LocksLost = true };
@@ -127,7 +156,12 @@ public sealed class LockedMessagesTests
     {
         private long _next = 1;
 
+        private readonly Dictionary<long, string> _locks = [];
+
         public int Received { get; private set; }
+
+        /// <summary>After this many messages the link drops once: everything is delivered again, under new locks.</summary>
+        public int? DropLinkAfter { get; init; }
 
         public TimeSpan LockFor { get; init; } = TimeSpan.FromMinutes(5);
 
@@ -142,10 +176,12 @@ public sealed class LockedMessagesTests
             var take = (int)Math.Min(Math.Min(maxMessages, batchSize), count - _next + 1);
             var batch = Enumerable.Range(0, Math.Max(0, take))
                 .Select(i => ServiceBusModelFactory.ServiceBusReceivedMessage(
-                    sequenceNumber: _next + i, lockedUntil: DateTimeOffset.UtcNow + LockFor))
+                    sequenceNumber: _next + i, lockTokenGuid: Guid.NewGuid(), lockedUntil: DateTimeOffset.UtcNow + LockFor))
                 .ToList();
+            foreach (var m in batch) _locks[m.SequenceNumber] = m.LockToken;
             _next += batch.Count;
             Received += batch.Count;
+            if (Received == DropLinkAfter) _next = 1;
             return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(batch);
         }
 
@@ -164,7 +200,7 @@ public sealed class LockedMessagesTests
 
         public override Task CompleteMessageAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken = default)
         {
-            if (LocksLost) throw LockLost();
+            if (LocksLost || _locks[message.SequenceNumber] != message.LockToken) throw LockLost();
             CompletedIn.Add((message.SequenceNumber, Transaction.Current?.TransactionInformation.LocalIdentifier));
             return Task.CompletedTask;
         }
