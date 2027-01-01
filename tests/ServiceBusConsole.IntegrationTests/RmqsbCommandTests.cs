@@ -14,8 +14,6 @@ namespace ServiceBusConsole.IntegrationTests;
 [ClassDataSource<Brokers>(Shared = SharedType.PerTestSession)]
 public sealed class RmqsbCommandTests(Brokers brokers)
 {
-    private const string Vhost = "it-cli";
-
     private sealed record Run(int ExitCode, string Out, string Error)
     {
         public JsonNode Json => JsonNode.Parse(Out).ShouldNotBeNull();
@@ -28,19 +26,19 @@ public sealed class RmqsbCommandTests(Brokers brokers)
     [Test]
     public async Task List_ShowsTheVirtualHostsQueues_WithTheirCounts()
     {
-        await SetUpAsync("cli-list", "one", "two");
+        var vhost = await SetUpAsync("cli-list", "one", "two");
 
-        await Eventually(async () => await RunAsync("list", "-s", Server, "-v", Vhost, "--json") is { ExitCode: ExitCodes.Ok } run
+        await Eventually(async () => await RunAsync("list", "-s", Server, "-v", vhost, "--json") is { ExitCode: ExitCodes.Ok } run
             && run.Json.AsArray().Any(q => q?["path"]?.GetValue<string>() == "cli-list" && q["active"]?.GetValue<long>() == 2));
     }
 
     [Test]
     public async Task Peek_PrintsTheMessages_AndLeavesThemQueued()
     {
-        await SetUpAsync("cli-peek", "{\"id\":1}");
+        var vhost = await SetUpAsync("cli-peek", "{\"id\":1}");
 
-        var first = await RunAsync("peek", "cli-peek", "-s", Server, "-v", Vhost, "--json");
-        var again = await RunAsync("peek", "cli-peek", "-s", Server, "-v", Vhost, "--json");
+        var first = await RunAsync("peek", "cli-peek", "-s", Server, "-v", vhost, "--json");
+        var again = await RunAsync("peek", "cli-peek", "-s", Server, "-v", vhost, "--json");
 
         first.ExitCode.ShouldBe(ExitCodes.Ok, first.Error);
         first.Json.AsArray().ShouldHaveSingleItem()!["body"]!.ToJsonString().ShouldContain("\"id\":1");
@@ -71,18 +69,21 @@ public sealed class RmqsbCommandTests(Brokers brokers)
         return new(exitCode, output.ToString(), error.ToString());
     }
 
-    private async Task SetUpAsync(string queue, params string[] bodies)
+    // A virtual host per test: creating one that another test is still creating returns before it is up.
+    private async Task<string> SetUpAsync(string queue, params string[] bodies)
     {
-        await brokers.Management.CreateVhostAsync(Vhost, Ct);
-        await brokers.Management.CreatePermissionAsync(Vhost, brokers.RabbitMq.User, new(), Ct);
+        var vhost = $"it-{queue}";
+        await brokers.Management.CreateVhostAsync(vhost, Ct);
+        await brokers.Management.CreatePermissionAsync(vhost, brokers.RabbitMq.User, new(), Ct);
         var options = brokers.RabbitMq;
-        await using var connection = await new ConnectionFactory { Uri = options.Amqp, VirtualHost = Vhost, UserName = options.User, Password = options.Password }
+        await using var connection = await new ConnectionFactory { Uri = options.Amqp, VirtualHost = vhost, UserName = options.User, Password = options.Password }
             .CreateConnectionAsync(Ct);
         await using var channel = await connection.CreateChannelAsync(new CreateChannelOptions(true, true), Ct);
         await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: Ct);
         await channel.QueuePurgeAsync(queue, Ct);
         foreach (var body in bodies)
             await channel.BasicPublishAsync("", queue, System.Text.Encoding.UTF8.GetBytes(body), Ct);
+        return vhost;
     }
 
     private static async Task Eventually(Func<Task<bool>> condition)

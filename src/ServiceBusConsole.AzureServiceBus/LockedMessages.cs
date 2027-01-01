@@ -84,11 +84,15 @@ internal sealed class LockedMessages : ILockedMessages
                 var wait = TimeSpan.FromSeconds(wanted is not null ? 2 : received == 0 ? 5 : 1);
                 var batch = await _receiver.ReceiveMessagesAsync(Math.Min(100, max - received), wait, token);
                 if (batch.Count == 0) break;
-                received += batch.Count;
-                var hits = wanted is null ? batch.ToList() : batch.Where(m => wanted.Contains(KeyOf(m))).ToList();
+                // A dropped link makes the broker deliver held messages again: only the new lock counts.
+                var again = batch.Where(m => _held.ContainsKey(KeyOf(m))).ToList();
+                Hold(again);
+                var arrived = batch.Except(again).ToList();
+                received += arrived.Count;
+                var hits = wanted is null ? arrived : arrived.Where(m => wanted.Contains(KeyOf(m))).ToList();
                 wanted?.ExceptWith(hits.Select(KeyOf));
-                if (hits.Count < batch.Count)
-                    await AbandonAllAsync(_receiver, [.. batch.Except(hits)], _logger);
+                if (hits.Count < arrived.Count)
+                    await AbandonAllAsync(_receiver, [.. arrived.Except(hits)], _logger);
                 Hold(hits);
                 held += hits.Count;
                 foreach (var m in hits)
@@ -172,7 +176,7 @@ internal sealed class LockedMessages : ILockedMessages
         }
         catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessageLockLost)
         {
-            _held.TryRemove(message.Key, out _);
+            _held.TryRemove(new(message.Key, held));
             throw new MessageLockLostException(message.Key, ex);
         }
         _held.TryRemove(message.Key, out _);
@@ -204,7 +208,7 @@ internal sealed class LockedMessages : ILockedMessages
         catch (OperationCanceledException) { }
         catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessageLockLost)
         {
-            if (!_held.TryRemove(KeyOf(h.Message), out _)) return; // settled while renewing
+            if (!_held.TryRemove(new(KeyOf(h.Message), h))) return; // settled or delivered again while renewing
             _logger.LogWarning("Lost lock on message #{SeqNum}", h.Message.SequenceNumber);
             _lockLost.Writer.TryWrite(KeyOf(h.Message));
         }
