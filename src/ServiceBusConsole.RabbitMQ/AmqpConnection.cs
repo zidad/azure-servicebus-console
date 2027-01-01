@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -8,9 +9,6 @@ internal sealed class AmqpConnection(RabbitMqOptions options, string vhost) : IA
 {
     private readonly SemaphoreSlim _gate = new(1);
     private IConnection? _connection;
-
-    // The client writes the current trace context into every publish: a copy would get this console's instead of its own.
-    static AmqpConnection() => RabbitMQActivitySource.ContextInjector = (_, _) => { };
 
     public string Vhost => vhost;
 
@@ -57,6 +55,8 @@ internal sealed class AmqpConnection(RabbitMqOptions options, string vhost) : IA
         Password = options.Password,
         ClientProvidedName = "ServiceBusConsole",
         AutomaticRecoveryEnabled = false,
+        // The client writes the current trace context into every publish: a copy would get this console's instead of its own.
+        TracingOptions = new() { Propagator = DistributedContextPropagator.CreateNoOutputPropagator() },
     };
 
     public async ValueTask DisposeAsync()
